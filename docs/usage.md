@@ -7,7 +7,7 @@
 按 [README](../README.md) 在仓库根目录编译后，打开两个终端。第一个终端运行以下命令。
 
 ```bash
-./scripts/start-inference.sh
+./scripts/model/serve.sh
 ```
 
 脚本优先使用 `target/llama-cuda/llama-server`，也可在 PATH 安装支持 CUDA 的 llama-server 或设置 `LLAMA_SERVER`。本机用 b13331 验证。GUI 和推理脚本默认加载 `models/qwen3-0.6b-nlsh-v25-q4_k_m.gguf`。默认只使用 v25。加载失败时 GUI 提示 AI 不可用，终端仍可用。推理脚本在文件缺失时报错退出。可用脚本首个参数或进程内模式的 `--model` 指定其他 GGUF。等待日志出现 listening，确认 GPU 卸载层数。按 Ctrl+C 释放服务及显存。
@@ -131,7 +131,7 @@ GUI 从当前目录向上查找最近一组 `.vscode/launch.json` 和 `.vscode/t
 
 支持 Linux 下的 Bash shell、process 任务、dependsOn 串并行依赖、preLaunchTask、postDebugTask 和组合启动。可直接运行 Python、Node 和配置了 program 的原生程序。不启动调试器。attach、依赖 VS Code 扩展的命令、后台就绪检测、自定义 shell 和 envFile 暂未支持。
 
-在仓库根目录下可执行 `python3 -B scripts/test-run-editor.py` 验证两种配置的路径补全，需安装 Neovim 和 Python msgpack。
+在仓库根目录下可执行 `python3 -B tests/test-run-editor.py` 验证两种配置的路径补全，需安装 Neovim 和 Python msgpack。
 
 点击顶栏的 `+` 或按 `Alt+A` 打开新建面板菜单，直接回车创建 Shell。Shell 固定在首位。其余 Agent 按本会话最近 64 次成功启动的频次排序，越近的启动权重越高，每隔 12 次权重减半。菜单打开期间顺序固定。只记录 Agent 标识，随会话偏好保存。
 
@@ -179,7 +179,7 @@ GUI 从当前目录向上查找最近一组 `.vscode/launch.json` 和 `.vscode/t
 
 话题搜索只在当前工程的可读会话内后台执行，每个面板最多检查最近 12 条可见消息和 24000 个字符。按关键词匹配，忽略空白和大小写。工具记录不参与查找。只把匹配的面板编号用于后续操作，不把聊天正文发给调度模型。指定其他工程时先进入该工程。搜索期间焦点、工程、布局或来源会话改变时会取消操作。
 
-[注册其他 Agent](../AGENT_API.md#注册其他-agent) 后也可使用相同的交接入口。按 `Alt+P` 选中 Agent 后按小写 `h` 交接，或在 Alt+Space 输入「让 Codex 接手 Pi 的工作」。Tab 切换接手的助手，核对会话 ID 后按 Ctrl+Enter，Esc 取消。目标在同目录右侧新开，原会话继续运行。默认按会话 ID 交接，接手方可通过通用 `session_read` 按需查看历史和工具记录。仅交给可信的 Agent，详见 [Agent 接口](../AGENT_API.md#跨-agent-交接)。
+[注册其他 Agent](agent-api.md#注册其他-agent) 后也可使用相同的交接入口。按 `Alt+P` 选中 Agent 后按小写 `h` 交接，或在 Alt+Space 输入「让 Codex 接手 Pi 的工作」。Tab 切换接手的助手，核对会话 ID 后按 Ctrl+Enter，Esc 取消。目标在同目录右侧新开，原会话继续运行。默认按会话 ID 交接，接手方可通过通用 `session_read` 按需查看历史和工具记录。仅交给可信的 Agent，详见 [Agent 接口](agent-api.md#跨-agent-交接)。
 
 按 `Alt+P` 打开面板列表，按编号排序，包含堆叠中的面板。用 J/K、上下方向键或滚轮选择，回车切换，也可直接点击某一行。当前工程只有一位数编号时，按数字直达。如果有两位及以上编号，输入完整编号再按回车，例如选 p12 就按 `1`、`2`、回车。按 Backspace 可以修改编号。按 Esc 或再次按 Alt+P 取消，保留原焦点和输入草稿。已知编号时可直接用 Alt+1 至 Alt+9，按方向切换焦点可用 `Alt+h/j/k/l`，面板位置保持不变。
 

@@ -1,20 +1,17 @@
+//! 图形界面。控制器处理输入与异步事件，绘制层读取状态并生成命中区域。
+mod chrome;
 pub mod cockpit;
 pub mod controller;
+mod desktop;
+mod dock_status;
+mod menu;
 pub mod motion;
-mod panel_commands;
+mod notices;
+mod panel_plan;
 mod picker;
+mod project_ui;
+mod reorder;
+pub(crate) mod settings;
 pub mod sidebar;
 
 pub use controller::{run_gui, AppRuntimeArgs};
-mod git;
-mod notices;
-mod explorer;
-mod file_ops;
-mod reorder;
-mod panel_plan;
-mod project_ui;
-pub(crate) mod settings;
-mod menu;
-mod chrome;
-mod dock_status;
-mod desktop;

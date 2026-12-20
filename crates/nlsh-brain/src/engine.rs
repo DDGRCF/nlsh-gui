@@ -145,7 +145,7 @@ impl LocalDualEngine {
             last_env: EnvSnapshot::default(),
         };
         let _ = LlamaSampler::grammar(&engine.model, panel_grammar(), "root")
-            .context("校验 v10 config/grammar.gbnf 失败")?;
+            .context("校验 config/semantic.gbnf 失败")?;
         engine.prefill_both_systems()?;
         Ok(engine)
     }

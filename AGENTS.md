@@ -4,14 +4,7 @@
 
 ## 改动入口
 
-| 任务 | 入口 |
-| --- | --- |
-| 窗口、事件、IME、快捷键、指令状态 | `crates/nlsh-app/src/ui/{controller,cockpit,shortcuts,menu,dock_status}.rs` |
-| 文件树、Git、批量操作、VS Code 任务 | 同目录的 `explorer.rs`、`sidebar.rs`、`file_ops.rs`、`git.rs`、`runner.rs` |
-| 布局树、焦点、工程、历史 | `crates/nlsh-layout/src/` 和 UI 的 `projects.rs`、`reorder.rs`、`motion.rs` |
-| 面板动作、Agent 接入和交接 | [控制协议](AGENT_API.md)、UI 的 `agent.rs`、`panel_plan.rs`、`semantic.rs`、`handoff.rs` |
-| 终端、渲染、状态采集 | `crates/nlsh-app/src/{terminal,render}/`、`crates/nlsh-telemetry/` |
-| 模型、协议、执行策略 | `nlsh-brain`、`nlsh-core`、`nlsh-policy` 和 `config/` |
+先看 [README 目录结构](README.md#目录结构) 和[功能索引](README.md#改功能从哪里开始)。UI 代码位于 `crates/nlsh-app/src/ui/`。控制器按 agents、commands、input、runner、workspace 分组。绘制代码放 cockpit，文件浏览放 sidebar，动作检查放 panel_plan。Pi 与 Neovim 的集成资源统一放 `integrations/`，修改后要重新编译。
 
 ## 开发与验证
 
@@ -23,11 +16,8 @@
 - 保持 UI 线程响应，磁盘、Git、推理、进程回收放后台，异步结果应用前校验目标。详细通知走上方浮窗，执行状态留在指令栏末尾。
 
 ```bash
-export CARGO_BUILD_JOBS=1 CMAKE_BUILD_PARALLEL_LEVEL=1 MAKEFLAGS=-j1
-nice -n 10 cargo test --locked --release --workspace -- --test-threads=1
-nice -n 10 cargo build --locked --release -p nlsh-app
-./target/release/nlsh-gui --smoke-test --no-model
-git diff --check
+make check
+make desktop-test  # 涉及图形界面时，需要图形会话、Neovim 和 Python msgpack
 ```
 
 ## 数据与发布

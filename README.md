@@ -4,11 +4,11 @@
 
 Linux 原生多面板终端。把 Shell、Claude Code、Codex、Pi 等放进同一个工程，切换布局、查看 Git 改动、运行任务，关掉窗口后还能接回正在工作的会话。
 
-[下载程序](https://github.com/DDGRCF/nlsh-gui/releases/latest) · [操作手册](docs/usage.md) · [Agent API](AGENT_API.md) · [开发指南](AGENTS.md) · [发布流程](docs/release.md)
+[下载程序](https://github.com/DDGRCF/nlsh-gui/releases/latest) · [操作手册](docs/usage.md) · [Agent API](docs/agent-api.md) · [开发指南](AGENTS.md) · [发布流程](docs/release.md)
 
 ## 安装
 
-首个版本面向 **Ubuntu 24.04 和 Fedora 43 的 x86_64 桌面**。使用 Wayland 或 X11，需要可用的 Vulkan 驱动。两种系统使用同一份压缩包。安装脚本需要 Bash、curl、tar、gzip 和 sha256sum。
+发布包面向 **Ubuntu 24.04 和 Fedora 43 的 x86_64 桌面**。使用 Wayland 或 X11，需要可用的 Vulkan 驱动。两种系统使用同一份压缩包。安装脚本需要 Bash、curl、tar、gzip、flock 和 sha256sum。
 
 ```bash
 # Ubuntu 24.04
@@ -29,7 +29,19 @@ nlsh-gui --no-model
 
 在 GNOME 中按 Super，搜索 `nlsh` 或“终端”即可启动，也可以右键固定到收藏夹。首次安装希望启用本地模型时，将上面的安装命令改为 `bash /tmp/nlsh-install.sh --with-model`，直接从应用菜单启动。
 
-重新执行脚本可升级。程序位于 `~/.local/opt/nlsh-gui/`，入口是 `~/.local/bin/nlsh-gui`。也可以手动下载压缩包和 `SHA256SUMS`，校验、解压后执行 `./nlsh-gui/bin/nlsh-gui --no-model`，保留同目录下的配置和资源。已打开的会话继续运行原版本。
+程序位于 `~/.local/opt/nlsh-gui/`，入口是 `~/.local/bin/nlsh-gui`。也可以手动下载压缩包和 `SHA256SUMS`，校验、解压后执行 `./nlsh-gui/bin/nlsh-gui --no-model`，保留同目录下的配置和资源。已打开的会话继续运行原版本。
+
+## 更新与回滚
+
+从 v0.1.1 开始，安装器同时提供更新命令。旧版用户先重新执行一次上面的安装步骤。若 `~/.local/bin` 未加入 PATH，可用完整路径 `~/.local/bin/nlsh-gui-update`。
+
+```bash
+nlsh-gui-update                 # 更新程序，已有默认模型时同步检查模型
+nlsh-gui-update --with-model    # 同时安装当前版本的默认模型
+nlsh-gui-update --rollback      # 离线切回上一次安装的版本
+```
+
+更新器先校验下载内容，再切换程序路径。同一份发布包不会重复下载。新开会话使用新版，已运行的会话保持原有进程。想立即试用新版，可执行 `nlsh-gui --session preview`。
 
 ## 第一次使用
 
@@ -55,7 +67,7 @@ Qwen3-0.6B v25（Q4_K_M，约 379 MiB）负责面板操作和最近消息标题�
 
 ```bash
 # 安装后可单独获取，也可以在首次安装时使用 --with-model
-bash /tmp/nlsh-install.sh --model-only
+nlsh-gui-update --model-only
 nlsh-gui --session ai
 ```
 
@@ -63,15 +75,84 @@ nlsh-gui --session ai
 
 ## 从源码运行
 
-使用稳定版 Rust、C/C++ 编译器、CMake、Clang、libclang、pkg-config 和 Git。仓库自带 Cargo.lock，构建包含本地推理后端。
+需要稳定版 Rust、GNU Make、C/C++ 编译器、CMake、Clang、libclang、pkg-config 和 Git。首次构建会编译本地推理后端。运行 `make help` 查看命令。
 
 ```bash
 git clone https://github.com/DDGRCF/nlsh-gui.git
 cd nlsh-gui
-export CARGO_BUILD_JOBS=1 CMAKE_BUILD_PARALLEL_LEVEL=1 MAKEFLAGS=-j1
-nice -n 10 cargo build --locked --release -p nlsh-app
-./target/release/nlsh-gui --smoke-test --no-model
-./target/release/nlsh-gui --session dev --no-model
+make check
+make run
 ```
+
+### 目录结构
+
+六个 Rust crate 共享一份 Cargo.lock。窗口、终端和 GPU 在应用层组装。布局、策略、推理和遥测可以分别测试。
+
+```text
+nlsh-gui/
+├── Makefile                    开发、测试、安装与发布入口
+├── Cargo.toml                  工作区成员、版本和共享依赖
+├── crates/
+│   ├── nlsh-app/
+│   │   ├── assets/             字体、图标和第三方许可
+│   │   ├── src/
+│   │   │   ├── main.rs        命令行入口和启动
+│   │   │   ├── session.rs     会话宿主、挂起与接回
+│   │   │   ├── render/        GPU、字形缓存、主题
+│   │   │   ├── terminal/      PTY、VT 和 Shell 事件
+│   │   │   └── ui/
+│   │   │       ├── controller/ 事件分发、运行状态与操作执行
+│   │   │       ├── cockpit/    窗口绘制、顶栏、指令栏与浮层
+│   │   │       ├── panel_plan/ 意图解析、目标绑定、连续操作预演
+│   │   │       └── sidebar/    文件树、图标、批量操作和 Git
+│   │   └── tests/              会话生命周期集成测试
+│   ├── nlsh-core/             协议、共享类型、Agent 注册和配置
+│   ├── nlsh-layout/           布局树、预设、历史与工程
+│   ├── nlsh-policy/           输入分流、命令校验与启动参数
+│   ├── nlsh-brain/            推理服务、本地模型与标题摘要
+│   └── nlsh-telemetry/        进程绑定、工作状态、上下文与额度
+├── config/                     策略、模型清单、提示词与输出语法
+├── integrations/               Pi 扩展与 Neovim 配置编辑器
+├── packaging/                  GNOME 桌面入口和应用图标
+├── scripts/                    安装更新、发布与 model/ 工具
+├── tests/                      桌面交互、安装回滚和发行包测试
+└── docs/                       操作手册、Agent API、发布说明与模型卡
+```
+
+### 改功能从哪里开始
+
+下表中的相对路径以 `crates/nlsh-app/src/ui/` 为起点。
+
+| 需求 | 入口 | 回归重点 |
+| --- | --- | --- |
+| 新增按键、鼠标手势 | `controller/events.rs`、`controller/input/`、`controller/shortcuts.rs`、`menu.rs` | 焦点、输入法、快捷键锁与帮助 |
+| 修改面板、工程与记忆 | `controller/workspace/`、`reorder.rs`、`motion.rs` | 焦点跟随、撤销重做、后台 PTY 存活 |
+| 接入 Agent 或交接 | `controller/agents/`、[Agent API](docs/agent-api.md) | 会话 ID、目标范围、显式确认 |
+| 新增自然语言动作 | `panel_plan/`、`controller/commands/` | 同名目标、撤回、失败停止、状态变化 |
+| 运行 Launch 和 Task | `controller/runner/`、`integrations/neovim/`（仓库根目录） | 变量展开、目录补全、进程退出和日志 |
+| 改变指令栏外观 | `cockpit/dock.rs`、`dock_status.rs` | 单行布局、窄窗口、输入光标 |
+
+### 开发规范
+
+- **模块边界**　输入事件交给控制器，绘制层读取状态生成绘图和命中区域。布局逻辑放到 `nlsh-layout`，平台事件和进程启动留在应用层。
+- **操作安全**　默认限定当前工程和焦点面板。同名目标需要消歧。连续操作先预演，失败后停止后续动作。关闭和交接保留确认，禁止执行模型生成的 Shell 命令。
+- **交互与性能**　磁盘、Git、推理和进程回收在后台处理。结果返回时校验工程与面板是否仍然有效。修改快捷键时同步提示、手册和测试。
+- **构建和数据**　保留单任务构建设置，顺序运行 Cargo。临时日志放 `/tmp`。本地的 `target/`、`dist/`、`models/`、训练样本、令牌及用户会话均不提交。
+- **提交前**　运行 `make check`。修改桌面交互时再运行 `make desktop-test`，用独立会话验证窄窗口和关闭模型的情况。详见 [AGENTS.md](AGENTS.md)。
+
+### 一键构建与发布
+
+| 命令 | 用途 |
+| --- | --- |
+| `make build` / `make run` | 编译或启动独立开发窗口 |
+| `make model` / `make serve` | 下载源码目录使用的模型，或启动可选 GPU 服务 |
+| `make package` / `make verify` | 打包到 dist，或进一步验证安装、回滚和 Ubuntu、Fedora 容器 |
+| `make install` | 从干净的本地提交构建并安装 |
+| `make update` / `make rollback` | 获取 GitHub 最新发行包或回到上一版 |
+| `make release` | 维护者从已提交的 main 执行测试、打包、双系统验收、推送和发布 |
+
+发布时若当前版本已经发布且有新提交，脚本会自动递增补丁号，提交 Cargo.toml 与 Cargo.lock。没有新提交时跳过。程序与模型独立发布，详情见[发布流程](docs/release.md)。
+
+## 许可
 
 源码使用 [Apache-2.0](LICENSE)。[Agent 图标](crates/nlsh-app/assets/agent-icons/LICENSE.txt) 和 [文件图标](crates/nlsh-app/assets/file-icons/LICENSE.txt) 各自附有 MIT 许可。

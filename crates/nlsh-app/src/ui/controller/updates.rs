@@ -1,0 +1,435 @@
+use super::*;
+
+impl CockpitApp {
+    pub(super) fn drain_pty_and_events(&mut self) -> bool {
+        let mut dirty = false;
+        let now = now_unix_ms();
+
+        let mut notifications = Vec::new();
+        let mut per_pane_bytes: HashMap<PaneId, usize> = HashMap::new();
+        let mut check_exits = self.last_probe.elapsed() >= Duration::from_millis(500);
+        while let Ok(msg) = self.pty_rx.try_recv() {
+            if self.panes.get(&msg.pane_id).is_none_or(|rt| rt.pty.child_pid != msg.child_pid) {
+                continue;
+            }
+            if msg.eof {
+                if let Some(job) = self.ui.runs.jobs.get_mut(&msg.pane_id) { job.eof = true; }
+                check_exits |= self.panes.contains_key(&msg.pane_id);
+                continue;
+            }
+            if let Some(rt) = self.panes.get_mut(&msg.pane_id) {
+                // Hidden PTYs still process every byte. Do not redraw unrelated panes
+                // on every chunk of a background build.
+                dirty |= self.grids.contains_key(&msg.pane_id) || !msg.osc_events.is_empty();
+                let count = per_pane_bytes.entry(msg.pane_id).or_insert(0);
+                *count += msg.bytes.len();
+                rt.vt.feed(&msg.bytes);
+                let mut focused_cmd_finished = false;
+                if let Some(rec) = self.registry.get_mut(msg.pane_id) {
+                    rec.last_output_ms = now;
+                    rec.last_active_ms = now;
+                    rec.is_alt_screen = rt.vt.is_alt_screen();
+                    for ev in msg.osc_events {
+                        match ev {
+                            OscEvent::CwdChanged(new_cwd) => {
+                                if rec.cwd != new_cwd {
+                                    rec.cwd = new_cwd.clone();
+                                    rec.ls_preview = read_dir_preview(Path::new(&new_cwd));
+                                    self.last_cwd_override_ms.insert(msg.pane_id, now);
+                                }
+                            }
+                            OscEvent::CmdStart => {
+                                rec.command_epoch += 1;
+                                rec.command_running = true;
+                                if rec.last_exit_code.take().is_some_and(|c| c != 0) {
+                                    rec.l2_title = None;
+                                    rec.has_error = false;
+                                }
+                                rec.activity = AgentActivity::Running;
+                            }
+                            // Bash also runs PROMPT_COMMAND after empty input.
+                            OscEvent::CmdFinished(_) if !rec.command_running => {}
+                            OscEvent::CmdFinished(code) => {
+                                if rec.agent.is_agent() {
+                                    if let Some(c) = code.filter(|c| *c != 0) {
+                                        notifications.push((msg.pane_id, rec.agent, notices::Kind::Exit(c)));
+                                    }
+                                    self.ui.notices.reset(msg.pane_id);
+                                }
+                                rec.command_epoch += 1;
+                                rec.command_running = false;
+                                rec.activity = if code.is_some_and(|c| c != 0) {
+                                    AgentActivity::Error
+                                } else {
+                                    AgentActivity::Idle
+                                };
+                                rec.last_exit_code = code;
+                                rec.cmd_count_since_summary += 1;
+                                rec.has_error = code.is_some_and(|c| c != 0);
+                                if let Some(c) = code.filter(|c| *c != 0) {
+                                    rec.l2_title = Some(format!("退出码 {c}"));
+                                } else if rec.l2_title.as_deref().is_some_and(|s| s.starts_with("退出码 ")) {
+                                    rec.l2_title = None;
+                                }
+                                if msg.pane_id == self.layout.focused {
+                                    focused_cmd_finished = true;
+                                }
+                            }
+                            OscEvent::Title(t) => {
+                                if !t.trim().is_empty() {
+                                    rec.l1_title = t;
+                                }
+                            }
+                            OscEvent::PromptStart => {
+                                if rec.command_running {
+                                    rec.command_epoch += 1;
+                                    rec.command_running = false;
+                                    rec.activity = AgentActivity::Idle;
+                                }
+                            }
+                        }
+                    }
+                }
+                if focused_cmd_finished {
+                    self.last_sidebar_refresh = Instant::now() - Duration::from_secs(10);
+                }
+                if *count >= 64 * 1024 {
+                    break;
+                }
+            }
+        }
+
+        // Check before applying asynchronous plans, so an exited target cannot be reused.
+        if check_exits {
+            let exited: Vec<_> = self.panes.iter().filter_map(|(&id, rt)| {
+                if self.ui.runs.jobs.get(&id).is_some_and(|j| !j.eof || j.code.is_some()) { return None; }
+                rt.pty.exit_code().map(|code| (id, code))
+            }).collect();
+            for (id, code) in exited {
+                dirty = true;
+                if self.finish_run(id, code) { continue; }
+                if self.panes.len() == 1 {
+                    if let Some(rec) = self.registry.get_mut(id) {
+                        rec.activity = AgentActivity::Exited(code);
+                        rec.command_running = false;
+                    }
+                    self.dock_queue.clear();
+                    self.discard_inference = true;
+                    return true;
+                }
+                if let Err(err) = self.retire_pane(id) {
+                    tracing::warn!("回收面板 {id} 失败 {err}");
+                    continue;
+                }
+                notifications.retain(|(pane, _, _)| *pane != id);
+                if code != 0 {
+                    self.show_toast(&format!("{id} 已退出，退出码 {code}"), 0xDB6D28);
+                }
+            }
+        }
+
+        while let Ok(res) = self.async_rx.try_recv() {
+            dirty = true;
+            match res {
+                AsyncResult::ModelLoaded(generation,ok) => {
+                    if generation!=self.model_generation{continue;}
+                    self.ui.model_loading = false;
+                    if !ok {
+                        self.model_failed = true;
+                        self.ui.model_available=false;
+                        self.activate_terminal();
+                        self.show_toast("模型加载失败，AI 不可用，请检查模型文件", 0xDB6D28);
+                    }
+                }
+                AsyncResult::FilePreview(id,result) => {
+                    if let Some(d)=self.ui.explorer.dialog.as_mut().filter(|d|d.id==id) {
+                        match result {Ok(items)=>d.items=items,Err(err)=>d.message=format!("{err:#}")}
+                    }
+                }
+                AsyncResult::FileDone(id,result) => {
+                    if self.ui.explorer.dialog.as_ref().is_some_and(|d|d.id==id){
+                        match result {
+                            Ok(count)=>{
+                                self.ui.explorer.dialog=None;
+                                self.ui.explorer.marked.clear();
+                                self.show_toast(&format!("已完成 {count} 项"),0x34D399);
+                            }
+                            Err(err)=>{
+                                let d=self.ui.explorer.dialog.as_mut().unwrap();
+                                d.busy=false;
+                                d.message=format!("{err:#}");
+
+                            }
+                        }
+                    }
+                    self.last_sidebar_refresh=Instant::now()-Duration::from_secs(3);
+                    self.refresh_sidebar_if_needed(true);
+                }
+                AsyncResult::OpenError(error) => self.show_toast(&error, 0xDB6D28),
+                AsyncResult::Sidebar(data, catalog) => {
+                    if data.cwd == self.sidebar_cwd() {
+                        self.ui.runs.sync(data.cwd.clone(), catalog, &self.ui.projects.current);
+                    }
+                    self.apply_sidebar(data);
+                }
+                AsyncResult::Diff(target, lines) => {
+                    self.diff_pending = false;
+                    if let Some(p) = &mut self.ui.git_picker {
+                        if p.preview.as_ref() == Some(&target) {
+                            p.lines = lines;
+                        }
+                    }
+                }
+                AsyncResult::Topic(search) => self.finish_reference(search),
+                AsyncResult::Stage(result) => {
+                    if let Some(p) = &mut self.ui.git_picker { p.error = result.err(); }
+                    self.stage_pending = false;
+                    self.stage_refresh = true;
+                    self.last_sidebar_refresh = Instant::now() - Duration::from_secs(4);
+                }
+                AsyncResult::BrainInfer {
+                    raw_input,
+                    submitted,
+                    res,
+                } => {
+                    self.ui.inferring = false;
+                    if let Ok(intent) = &res { self.feedback.prediction(intent); }
+                    if std::mem::take(&mut self.discard_inference) {
+                        self.dock_status("cancelled");
+                        self.feedback_finish();
+                        self.advance_dock_queue();
+                        continue;
+                    }
+                    match res {
+                        Ok(ModelIntent::Ignore) => {
+                            self.dock_status("ignored");
+                            self.dock_queue.clear();
+                            self.show_toast("没有识别到明确的面板操作", 0x9BA4B5);
+                        }
+                        Ok(intent) => {
+                            let target_pane_at_submit = submitted.focused;
+                            if self.layout.hidden != submitted.hidden || self.layout.root != submitted.root
+                                || self.layout.zoomed != submitted.zoomed
+                                || self.layout.focused != target_pane_at_submit
+                                || !self.panes.contains_key(&target_pane_at_submit)
+                                || self.surface() != Surface::Workspace
+                                || self.drag.is_some() || self.reorder.is_some()
+                                || self.ui.inline_banner.is_some()
+                            {
+                                self.dock_queue.clear();
+                                self.dock_status("stale");
+                                self.show_toast("界面已改变，已取消本次及排队操作", 0xDB6D28);
+                                self.feedback_finish();
+                                continue;
+                            }
+                            if let ModelIntent::Handoff { pane, agent } = &intent {
+                                self.dock_queue.clear();
+                                if let Err(err)=self.model_handoff(&raw_input,pane,agent) {
+                                    self.dock_status("rejected");
+                                    self.show_toast(&err.to_string(),0xDB6D28);
+                                }
+                                self.feedback_finish();
+                                continue;
+                            }
+                            if matches!(intent, ModelIntent::Clarify { .. }) {
+                                self.dock_queue.clear();
+                                self.dock_status("clarify");
+                                self.clarify_pane(&raw_input);
+                                self.show_toast("请选择目标面板，操作尚未执行", 0xDB6D28);
+                                self.feedback_finish();
+                                continue;
+                            }
+                            let steps = match crate::ui::panel_plan::semantic::model_steps(
+                                intent, &raw_input, &self.layout, &self.scoped_registry()
+                            ) {
+                                Ok(steps) => steps,
+                                Err(reason) => {
+                                    self.dock_status("rejected");
+                                    self.dock_queue.clear();
+                                    if reason.contains("多个") {
+                                        self.clarify_pane(&raw_input);
+                                    }
+                                    self.show_toast(&reason, 0xDB6D28);
+                                    self.feedback_finish();
+                                    continue;
+                                }
+                            };
+                            self.execute_intent_queue(
+                                steps,
+                                &raw_input,
+                                target_pane_at_submit,
+                            );
+                        }
+                        Err(e) => {
+                            self.dock_status("failed");
+                            self.dock_queue.clear();
+                            self.show_toast(&format!("推理失败: {e}"), 0xF85149);
+                        }
+                    }
+                    self.feedback_finish();
+                    self.advance_dock_queue();
+                }
+                AsyncResult::L2Summary { output_at, res, sample } => {
+                    self.ui.bg_summarizing = false;
+                    if let Ok((pid, SummaryOutcome::Ready(title))) = res {
+                        if self.registry.accept_summary(pid, output_at, &title) {
+                            if self.appearance.collect_title_feedback {
+                                if let Some((agent, tail)) = sample {
+                                    self.feedback.title(self.session_name.clone().unwrap_or_default(), pid, agent, &tail, title);
+                                }
+                            }
+                            tracing::info!(pane = %pid, "已更新面板摘要");
+                        }
+                    }
+                }
+            }
+        }
+
+        // 每 500ms 提交一次快照，进程和会话探测在后台执行。
+        if self.last_probe.elapsed() >= Duration::from_millis(500) {
+            self.last_probe = Instant::now();
+            self.checkpoint_view();
+            while let Some(result) = self.retiring.try_join_next() {
+                if let Err(e) = result {
+                    tracing::warn!("后台回收面板失败 {e}");
+                }
+            }
+            let latest = self.telemetry.latest();
+            if latest.updated_ms != self.telemetry_snap.updated_ms {
+                dirty = true;
+                let tel_ms = latest.updated_ms.max(0) as u64;
+                for (pid, pt) in &latest.panes {
+                    if let Some(rec) = self.registry.get_mut(*pid) {
+                        // 不允许上条命令的慢快照覆盖新的开始或结束事件。
+                        if rec.command_epoch != pt.command_epoch || matches!(rec.activity, AgentActivity::Exited(_)) {
+                            continue;
+                        }
+                        if rec.agent != pt.agent {
+                            rec.context = Default::default();
+                            rec.model_name.clear();
+                            rec.thinking.clear();
+                        }
+                        if let Some(kind) = self.ui.notices.observe(*pid, pt.agent, pt.activity, now) {
+                            notifications.push((*pid, pt.agent, kind));
+                        }
+                        rec.agent = pt.agent;
+                        rec.activity = pt.activity;
+                        if !pt.model_name.is_empty() {
+                            rec.model_name = pt.model_name.clone();
+                        }
+                        if !pt.thinking.is_empty() {
+                            rec.thinking = pt.thinking.clone();
+                        }
+                        if pt.context.used_tokens > 0 {
+                            rec.context = pt.context.clone();
+                        }
+                        if let Some(live_cwd) = &pt.live_cwd {
+                            let suppress_until = self
+                                .last_cwd_override_ms
+                                .get(pid)
+                                .copied()
+                                .unwrap_or(0)
+                                .saturating_add(1500);
+                            if !live_cwd.is_empty()
+                                && rec.cwd != *live_cwd
+                                && tel_ms > suppress_until
+                            {
+                                rec.cwd = live_cwd.clone();
+                                rec.ls_preview = read_dir_preview(Path::new(live_cwd));
+                            }
+                        }
+                    }
+                }
+                for (&agent, q) in &latest.quotas {
+                    if let Some(rec) = self.registry.iter().filter(|r| r.agent == agent && agent.is_agent())
+                        .min_by_key(|r| (r.id != self.layout.focused, r.id.0)) {
+                        if self.ui.notices.quota(agent, q, now) {
+                            notifications.push((rec.id, agent, notices::Kind::Quota));
+                        }
+                    }
+                }
+                self.telemetry_snap = latest;
+            }
+
+            let mut probe_inputs = Vec::new();
+            for (pid, rt) in &self.panes {
+                if self.ui.runs.jobs.contains_key(pid) { continue; }
+                if let Some(rec) = self.registry.get_mut(*pid) {
+                    if matches!(rec.activity, AgentActivity::Exited(_)) {
+                        continue;
+                    }
+                    probe_inputs.push(PaneProbeInput {
+                        id: *pid,
+                        pid: rec.pid,
+                        cwd: rec.cwd.clone(),
+                        tail_lines: rt.vt.tail_plain_text(10),
+                        command_running: rec.command_running,
+                        command_epoch: rec.command_epoch,
+                        last_exit_code: rec.last_exit_code,
+                    });
+                }
+            }
+            self.telemetry.update_panes(probe_inputs);
+        }
+
+        for (id, agent, kind) in notifications {
+            let viewing = self.ui.window_focused && self.layout.focused == id;
+            if self.ui.notices.push(id, agent, kind, now, viewing) && (self.session_name.is_some() || self.window.is_some()) {
+                if let Some(item) = self.ui.notices.items.front() {
+                    notices::desktop(item.clone(), self.proxy.clone());
+                }
+            }
+            dirty = true;
+        }
+        dirty |= self.ui.notices.expire(now);
+        if self.quit_armed.is_some_and(|t| t.elapsed() >= Duration::from_secs(3)) {
+            self.quit_armed = None;
+            dirty = true;
+        }
+
+        if self.last_summary_check.elapsed() >= Duration::from_secs(2) {
+            self.last_summary_check = Instant::now();
+            if self.model_enabled() && !self.ui.bg_summarizing && !self.ui.inferring {
+                if let Some(cand_id) = self.registry.next_summary_candidate(now, 2000) {
+                    if let (Some(rec), Some(rt)) =
+                        (self.registry.get(cand_id), self.panes.get(&cand_id))
+                    {
+                        let tail = rt.vt.tail_plain_text(15);
+                        if !tail.is_empty() {
+                            self.ui.bg_summarizing = true;
+                            let brain = self.brain.clone();
+                            let tx = self.async_tx.clone();
+                            let proxy = self.proxy.clone();
+                            let ag = rec.agent;
+                            let output_at = rec.last_output_ms;
+                            let collect = self.appearance.collect_title_feedback;
+                            let cwd = rec.cwd.clone();
+                            if let Some(rt_h) = &self.rt {
+                                rt_h.spawn(async move {
+                                    let res = brain.summarize_pane(cand_id, ag, &cwd, &tail).await;
+                                    let _ = tx.send(AsyncResult::L2Summary { output_at, res, sample: collect.then_some((ag, tail)) });
+                                    let _ = proxy.send_event(UserEvent::Wake);
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let expired = match &self.ui.inline_banner {
+            Some(InlineBanner::Blocked { until_ms, .. }) => now >= *until_ms,
+            _ => false,
+        };
+        if self.ui.toast.as_ref().is_some_and(|(_, _, until)| now >= *until) {
+            self.ui.toast = None;
+            dirty = true;
+        }
+        if expired {
+            self.ui.inline_banner = None;
+            dirty = true;
+        }
+
+        dirty
+    }
+}

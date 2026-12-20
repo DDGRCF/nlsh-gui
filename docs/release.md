@@ -1,43 +1,49 @@
-# 发布与回滚
+# Linux 版本维护
 
-程序通过 GitHub Releases 分发。模型在 Hugging Face 单独维护。程序升级时保留本地模型、用户配置和正在运行的会话。
+## 用户更新
 
-## 准备
-
-在 Linux x86_64 上使用 Rust、CMake、Clang、GNU tar、binutils、Docker 和已登录的 GitHub CLI。检查工作区版本号与 Cargo.lock，更新 [本次更新](release-notes.md)，测试后提交到 main。不要把原始对话、模型、测试记录、个人设置或旧的本地归档分支推到公开仓库。
+安装 v0.1.1 或更新版本后执行 `nlsh-gui-update`，在源码目录也可以执行 `make update`。安装器先获取 SHA256SUMS，当前包的摘要一致就跳过程序下载。已有默认模型的安装会同步校验目标版本的权重。首次安装用 `--with-model`，仅添加模型用 `--model-only`。
 
 ```bash
-scripts/release.sh package
-scripts/test-release.sh dist/v0.1.0
+nlsh-gui-update
+nlsh-gui-update --rollback
+NLSH_VERSION=v0.1.1 nlsh-gui-update
 ```
 
-版本取自 Cargo.toml 的 workspace.package.version。发布包固定包含程序、配置、使用手册、许可和运行时脚本。测试直接读取归档，分别在 Ubuntu 24.04、Fedora 43 容器里从其他目录执行无模型冒烟测试，覆盖配置定位、PTY、遥测、布局和字体。容器需要能安装依赖，离线时用 `UBUNTU_IMAGE`、`FEDORA_IMAGE` 指向预装 Bash、tar、gzip、libgomp、libstdc++ 和字体的同版本镜像。Podman 可设 `CONTAINER_ENGINE=podman`。
+安装目录默认在 `~/.local/opt/nlsh-gui/`，每个版本按版本号和摘要单独存放。current 和 previous 指向当前和前一个版本。回滚使用本地文件，不下载程序。模型按文件名共享，更新不会清除旧权重和用户配置。使用 `nlsh-gui --session preview` 打开新的宿主查看更新。不要为升级强制结束用户会话。
 
-在两种桌面环境中另测窗口、输入法和 GPU 驱动。用独立会话验证新建、布局撤销、文件树、通知与后台接回。容器测试不覆盖桌面交互。
+## 维护者发布
 
-## 发布
+在 Linux x86_64 上准备 Rust、GNU Make、CMake、Clang、GNU tar、binutils、Git、Docker 和已登录的 GitHub CLI。发布包需要在目标系统支持的 glibc 上构建，最终以双系统容器验收为准。
+
+1. 修改 [更新说明](release-notes.md)，审查差异，提交到本地 main。工作区需要干净。发布前以独立窗口验证输入法、窗口缩放、文件树与后台接回。
+2. 执行 `make release`。命令会获取远端 main 和标签，检查是否可快进。尚未发布的版本沿用 Cargo.toml 的 workspace.package.version。当前版本已发布时，有新提交则生成补丁版本提交，没有改动则退出。跨大版本或次版本时自行更新 Cargo.toml 和 Cargo.lock。
+3. 脚本执行 `make check`，从该提交按清单组装发行包，再验证安装、重复更新、损坏包拦截、回滚和双系统运行。通过后推送 main，上传草稿附件并发布 GitHub Release。失败时检查本地版本提交、远端标签和草稿，避免重复生成版本。不要覆盖已发布的附件。
+
+程序发布只包含 Linux 压缩包、安装脚本和 SHA256SUMS。校验文件用于检查传输完整性。训练记录、个人配置和 GGUF 都不会进入程序归档。
+
+## 本地验收
 
 ```bash
-git push origin main
-scripts/release.sh publish
+make package       # 只构建、检查、打包
+make verify        # 另测安装脚本和双发行版容器
+make desktop-test  # 图形桌面，需 Python msgpack 和 Neovim
 ```
 
-脚本要求本地提交与 GitHub main 相同，且版本标签未使用。它依次执行测试、构建、打包、双系统验证，再创建草稿并发布。附件为 Linux 压缩包、安装脚本和 SHA256SUMS。上传中断时先检查 GitHub 草稿和附件，避免重复发布。修改已发布的构建时递增版本号。
+容器测试在 Ubuntu 24.04 和 Fedora 43 上直接解压发布包，从其他目录运行无模型冒烟测试。默认容器需要能安装依赖。离线环境使用环境变量 `UBUNTU_IMAGE`、`FEDORA_IMAGE` 指向预装 Bash、tar、gzip、libgomp、libstdc++ 和字体的对应镜像。使用 Podman 时设 `CONTAINER_ENGINE=podman`。容器不覆盖桌面 GPU、输入法或桌面通知。
 
-## 本地验收与回滚
+可用 `NLSH_PREFIX` 隔离安装与桌面入口，用 `NLSH_RELEASE_DIR` 指向本地发行目录。下例只写入临时目录。
 
 ```bash
 sandbox=$(mktemp -d /tmp/nlsh-install.XXXXXXXX)
-NLSH_PREFIX="$sandbox" NLSH_RELEASE_DIR="$PWD/dist/v0.1.0" bash scripts/install.sh
+NLSH_PREFIX="$sandbox" NLSH_RELEASE_DIR="$PWD/dist/v0.1.1" bash scripts/install.sh
 "$sandbox/bin/nlsh-gui" --smoke-test --no-model
-# 指定已发布的版本可切回旧版本
-NLSH_VERSION=v0.1.0 bash scripts/install.sh
 ```
 
-安装前校验下载的压缩包，再切换 current 链接。通过同一渠道下载的校验文件用于检查文件完整性。新版本需要用新会话启动。原有任务不受影响。
+## 模型发布
 
-## 模型更新
+模型与程序分开发版。新权重使用新的文件名，保留旧版模型供回滚。
 
-1. 只选准备公开的最终量化 GGUF，审核来源、授权、隐私与评测。更新 `config/native-models.txt`、`config/model.sha256` 和 [模型卡](model-card.md)。
-2. 用 `uvx --with socksio --from huggingface_hub hf auth login` 登录自己的写入账号。执行 `scripts/publish-model.sh 用户名/模型仓库`。脚本只上传 GGUF 和模型卡。不要上传整个 models 目录。
-3. 将公开的模型仓库 ID 写入 `config/model-repo.txt`。新权重使用新文件名，保留旧版文件供已安装的版本下载。用空目录运行 `scripts/download-model.sh "$sandbox/models"`，再用 `--model` 和 `--smoke-test` 校验。
+1. 审核最终量化文件的来源、授权、隐私和评测结果。同步 `config/native-models.txt`、`config/model.sha256`、`config/model-repo.txt` 和[模型卡](model-card.md)。
+2. 使用 `uvx --with socksio --from huggingface_hub hf auth login` 登录 Hugging Face。执行 `scripts/model/publish.sh 用户名/模型仓库`，只上传校验过的 GGUF 与模型卡。
+3. 用 `scripts/model/download.sh "$sandbox/models"` 从公开地址下载并核对摘要，使用 `--model` 和 `--smoke-test` 验证。通过后再发布使用该模型的程序版本。
