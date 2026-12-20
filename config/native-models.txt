@@ -1,0 +1,1 @@
+qwen3-0.6b-nlsh-v25-q4_k_m.gguf

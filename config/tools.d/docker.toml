@@ -1,0 +1,11 @@
+[meta]
+name = "docker"
+binary = "docker"
+tier = "core"
+mode = "open"
+
+[[subtool]]
+id = "docker_ops"
+triggers = ["docker", "容器", "镜像", "compose"]
+usage = "docker [ps|images|logs <c>|build .|compose up|exec <c> <cmd>]"
+policy = "greylist"

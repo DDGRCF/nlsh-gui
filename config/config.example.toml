@@ -1,0 +1,23 @@
+# 复制到 ~/.config/nlsh-gui/config.toml 后按需修改
+
+# 可选：使用本机 Qwen 服务。启用后跳过进程内 GGUF 加载。
+# inference_port = 1238
+
+# 无需指定模型。默认加载 config/native-models.txt 中的 v25，不自动回退。
+# model_path = "./models/qwen3-0.6b-nlsh-v25-q4_k_m.gguf"
+
+# 前台上下文窗口（支持 8 面板 PANES + 30 项 LS + 3 工具 + 1 次自愈）
+n_ctx = 1024
+# 后台 L2 语义标题上下文窗口（与前台物理隔离，仅增加 ~4MB 内存）
+bg_n_ctx = 384
+# CPU 推理线程数（默认优先绑 6..8 P-core 线程）
+n_threads = 6
+# GPU 卸载层数：0=纯CPU，99=尽量全量卸载
+n_gpu_layers = 0
+shell = "/bin/bash"
+max_tokens = 192
+policy_path = "./config/policy.toml"
+audit_log_path = "~/.local/share/nlsh-gui/audit.log"
+ascii_icons = false
+# 仅在显式配置或加载 v8 权重时启用兼容映射
+compat_v8 = false

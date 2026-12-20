@@ -1,0 +1,29 @@
+[validator]
+auto_fix_max_distance = 2
+enable_earcon_sound = false
+
+[blacklist]
+commands = ["mkfs", "dd", "shred", "shutdown", "reboot"]
+protected_paths = ["/etc", "/boot", "/usr", "~/.ssh", ".git/objects"]
+forbid_pipe_to = ["sh", "bash", "zsh", "python", "python3"]
+
+[whitelist]
+commands = [
+    "cd", "pwd", "ls", "ll", "eza", "tree", "cat", "head", "tail", "wc",
+    "which", "rg", "fd", "grep", "cut", "tr", "awk", "diff", "file", "stat",
+    "sort", "uniq", "find", "du", "date", "whoami", "hostname", "uname",
+    "free", "uptime", "cal", "printenv", "env", "whereis", "lsblk", "lscpu", "ps"
+]
+tui_editors = ["nvim", "vim", "nano", "htop", "btop"]
+
+[whitelist.subcommands]
+git = ["status", "log", "diff", "branch", "show"]
+docker = ["ps", "images", "logs"]
+
+[greylist]
+require_confirm_on_redirect = true
+commands = ["rm", "mv", "cp", "chmod", "chown", "mkdir", "touch", "sudo", "kill", "pkill", "eval", "xargs"]
+
+[delegate]
+# Agent CLI 委派：参数内容由 Agent 自身管控，nlsh 只检查命令构造与重定向/注入
+commands = ["claude", "codex", "agy", "pi", "opencode", "cursor-agent", "crush", "gemini"]

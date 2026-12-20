@@ -1,0 +1,17 @@
+[meta]
+name = "git"
+binary = "git"
+tier = "core"
+mode = "open"
+
+[[subtool]]
+id = "git_inspect"
+triggers = ["git", "状态", "日志", "改动", "diff"]
+usage = "git [status|log -n <n>|diff <file>]"
+policy = "whitelist"
+
+[[subtool]]
+id = "git_write"
+triggers = ["提交", "commit", "推送", "push", "切分支", "checkout", "switch", "reset"]
+usage = "git [add <file>|commit -m <msg>|checkout <branch>|switch <branch>|push|reset]"
+policy = "greylist"

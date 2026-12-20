@@ -1,0 +1,13 @@
+[package]
+name = "nlsh-layout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+nlsh-core = { workspace = true }
+anyhow = { workspace = true }
+
+serde.workspace = true
+[dev-dependencies]
+serde_json = { workspace = true }

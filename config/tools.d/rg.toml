@@ -1,0 +1,11 @@
+[meta]
+name = "rg"
+binary = "rg"
+tier = "core"
+mode = "open"
+
+[[subtool]]
+id = "rg_ops"
+triggers = ["rg", "搜索", "查找内容", "grep"]
+usage = "rg <pattern> [path]"
+policy = "whitelist"

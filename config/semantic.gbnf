@@ -1,0 +1,33 @@
+root ::= handoff | ensure-agent | select-state | clarify | spawn | ui | seq | ignore
+handoff ::= "{\"act\":\"HANDOFF\",\"pane\":\"" pane-id "\",\"agent\":\"" [a-z] [a-z0-9_-]{0,31} "\"}"
+ensure-agent ::= "{\"act\":\"ENSURE\",\"agent\":\"" coding-agent "\"}"
+select-state ::= "{\"act\":\"SELECT\",\"state\":\"" ("confirm" | "error" | "thinking" | "question" | "tool" | "idle") "\"" (",\"agent\":\"" coding-agent "\"")? ",\"op\":\"" ("focus" | "zoom" | "show") "\"}"
+clarify ::= "{\"act\":\"CLARIFY\",\"reason\":\"multiple_targets\"}"
+seq ::= "{\"act\":\"SEQ\",\"steps\":[" (ui | spawn-new) "," ((ui | spawn-new) ","){0,6} (ui | spawn) "]}"
+spawn ::= spawn-current | spawn-new
+spawn-current ::= "{\"act\":\"SPAWN\",\"layout\":\"current\"" spawn-target ",\"agent\":\"" coding-agent "\"" "}"
+spawn-new     ::= "{\"act\":\"SPAWN\",\"layout\":\"" new-layout "\"" spawn-place ",\"agent\":\"" agent-id "\"" "}"
+new-layout    ::= "split" | "stack"
+spawn-target  ::= ( ",\"target\":\"" pane-id "\"" )?
+spawn-place   ::= ( ",\"dir\":\"" dir "\"" )? ( ",\"region\":\"" region "\"" )? ( ",\"target\":\"" pane-id "\"" )?
+coding-agent  ::= "claude" | "codex" | "agy" | "pi" | "opencode"
+agent-id      ::= "shell" | coding-agent
+
+# 3. 面板布局控制（按操作收紧必填字段）
+ui            ::= ui-simple | ui-split | ui-resize | ui-dock | ui-stack | ui-swap
+ui-simple     ::= "{\"act\":\"UI\",\"pane\":\"" pane-id "\",\"op\":\"" simple-op "\"}"
+simple-op     ::= "focus" | "zoom" | "unzoom" | "close" | "hide" | "show" | "rows" | "columns" | "grid" | "spiral" | "main_stack" | "sidebar_on" | "sidebar_off" | "files" | "git" | "notices" | "mute" | "unmute" | "read_all" | "picker"
+ui-split      ::= "{\"act\":\"UI\",\"pane\":\"" pane-id "\",\"op\":\"split\",\"dir\":\"" split-dir "\"}"
+split-dir     ::= "h" | "v" | "left" | "right" | "up" | "down"
+ui-resize     ::= "{\"act\":\"UI\",\"pane\":\"" pane-id "\",\"op\":\"resize\",\"dir\":\"" dir "\",\"step\":\"" step "\"}"
+ui-dock       ::= "{\"act\":\"UI\",\"pane\":\"" pane-id "\",\"op\":\"dock\",\"region\":\"" region "\"}"
+ui-stack      ::= "{\"act\":\"UI\",\"pane\":\"" pane-id "\",\"op\":\"stack\"" stack-dst "}"
+stack-dst     ::= ",\"region\":\"" region "\"" | ",\"target\":\"" pane-id "\""
+ui-swap       ::= "{\"act\":\"UI\",\"pane\":\"" pane-id "\",\"op\":\"swap\",\"target\":\"" pane-id "\"}"
+
+ignore        ::= "{\"act\":\"IGNORE\"}"
+
+pane-id       ::= "cur" | "p" [0-9]+
+region        ::= "top_left" | "top_right" | "bottom_left" | "bottom_right" | "left" | "right" | "top" | "bottom"
+dir           ::= "left" | "right" | "up" | "down" | "h" | "v"
+step          ::= "larger" | "smaller" | "equal"

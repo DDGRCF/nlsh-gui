@@ -1,0 +1,18 @@
+[meta]
+name = "mydeploy"
+binary = "mydeploy"
+tier = "dynamic"
+mode = "strict"
+
+[routing]
+triggers = ["部署", "发版", "deploy", "迪普洛伊"]
+detect_files = ["deploy.yaml", ".deployrc"]
+
+[prompt]
+usage = "mydeploy --env <dev|staging|prod> [--dry-run] [--tag <ver>]"
+example = "测试环境试跑部署 -> mydeploy --env dev --dry-run"
+
+[security]
+default_policy = "greylist"
+whitelist_flags = ["--dry-run", "--status", "--version"]
+greylist_flags = ["--env prod", "--force"]

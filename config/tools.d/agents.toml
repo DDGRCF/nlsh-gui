@@ -1,0 +1,48 @@
+[meta]
+name = "agents"
+binary = ""
+tier = "core"
+mode = "delegate"
+
+# 一等支持 Agent（口语可开面板自动启动 + 遥测面板展示）与兼容委派工具
+[[subtool]]
+id = "agent_claude"
+triggers = ["claude", "克劳德", "可劳德", "Claude Code"]
+usage = "claude | claude '{{TASK}}' | claude -p '{{RAW}}'"
+policy = "delegate"
+
+[[subtool]]
+id = "agent_codex"
+triggers = ["codex", "扣德克斯", "口戴克斯"]
+usage = "codex | codex '{{TASK}}' | codex exec '{{RAW}}'"
+policy = "delegate"
+
+[[subtool]]
+id = "agent_agy"
+triggers = ["agy", "antigravity", "阿吉", "小蓝"]
+usage = "agy | agy -i '{{TASK}}' | agy -p '{{RAW}}'"
+policy = "delegate"
+
+[[subtool]]
+id = "agent_pi"
+triggers = ["pi", "派", "omp"]
+usage = "pi | pi '{{TASK}}' | pi -p '{{RAW}}'"
+policy = "delegate"
+
+[[subtool]]
+id = "agent_opencode"
+triggers = ["opencode", "oc", "开放代码", "欧喷扣德"]
+usage = "opencode | opencode --prompt '{{TASK}}' | opencode run '{{RAW}}'"
+policy = "delegate"
+
+[[subtool]]
+id = "agent_cursor"
+triggers = ["cursor", "cursor-agent", "克舍"]
+usage = "cursor-agent | cursor-agent -p '{{RAW}}'"
+policy = "delegate"
+
+[[subtool]]
+id = "agent_crush"
+triggers = ["crush", "克鲁什"]
+usage = "crush | crush run '{{RAW}}'"
+policy = "delegate"

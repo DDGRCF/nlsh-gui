@@ -1,0 +1,40 @@
+[package]
+name = "nlsh-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "nlsh-gui"
+path = "src/main.rs"
+
+[dependencies]
+nlsh-core = { workspace = true }
+nlsh-layout = { workspace = true }
+nlsh-policy = { workspace = true }
+nlsh-telemetry = { workspace = true }
+nlsh-brain = { workspace = true }
+anyhow = { workspace = true }
+clap = { workspace = true }
+tokio = { workspace = true }
+sqlx = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+tracing-appender = { workspace = true }
+portable-pty = { workspace = true }
+alacritty_terminal = { workspace = true }
+winit = { workspace = true }
+wgpu = { workspace = true }
+cosmic-text = { workspace = true }
+bytemuck = { workspace = true }
+uuid = { workspace = true }
+shlex = { workspace = true }
+libc = { workspace = true }
+
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+jsonc-parser = { version = "0.26", features = ["serde"] }
+
+png = "0.18"
+zip = { version = "9.2", default-features = false, features = ["deflate-flate2"] }

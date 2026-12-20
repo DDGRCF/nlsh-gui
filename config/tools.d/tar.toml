@@ -1,0 +1,11 @@
+[meta]
+name = "tar"
+binary = "tar"
+tier = "core"
+mode = "open"
+
+[[subtool]]
+id = "tar_ops"
+triggers = ["打包", "压缩", "解压", "tar"]
+usage = "tar [czf <out>.tar.gz <dir>|xzf <file>.tar.gz|tf <file>.tar.gz]"
+policy = "greylist"
