@@ -13,7 +13,7 @@ pub(super) fn render_overlays(
 
     if ui.agent_menu_open {
         let items = &ui.agent_choices;
-        let mw = (w - 32.).clamp(240., 316.);
+        let mw = (w - 32.).clamp(240., 348.);
         let row_h = 36.;
         let top_seg_h = 80.;
         let visible = items.len().min(((ui.height - 144.) / row_h).clamp(1., 9.) as usize);
@@ -22,7 +22,7 @@ pub(super) fn render_overlays(
         let mx = ((w - mw) * 0.5).round();
         let my = ((ui.height - mh) * 0.5 + ui.menu_motion.rise).round();
         let layer = draw.add_layer(None);
-        layer.push_rect(0.,0.,w,ui.height,rgba_hex(0,0.46));
+        layer.push_rect(0.,0.,w,ui.height,rgba_hex(0,0.38));
         layer.push_shadow(mx, my, mw, mh, 10.0, 12.0, rgba_hex(0x000000, 0.5));
         layer.push_rounded_rect(
             mx,
@@ -30,7 +30,7 @@ pub(super) fn render_overlays(
             mw,
             mh,
             10.0,
-            rgba_hex(BG_L3, 0.99),
+            rgba_hex(BG_L2, 1.),
             1.0,
             rgba_hex(BORDER_STRONG, 1.0),
         );
@@ -118,17 +118,23 @@ pub(super) fn render_overlays(
                     rr[2],
                     rr[3],
                     6.0,
-                    if selected { rgba_hex(ACCENT_PRIMARY, 0.18) } else { rgba_hex(BG_HOVER, 1.0) },
+                    if selected { rgba_hex(ACCENT_PRIMARY, 0.14) } else { rgba_hex(BG_HOVER, 1.0) },
                     0.0,
                     [0.0; 4],
                 );
             }
-            let mid = rr[0] + rr[2]*0.5;
-            if !draw_agent_mark(layer,atlas,*ag,ui.ascii_icons,[mid-9.,ry+rr[3]*0.5],18.,1.) {
-                let tw = atlas.measure_text_width_bold(friendly_agent_name(*ag),12.,false,true).min(mw-122.);
-                layer.push_text(atlas, friendly_agent_name(*ag), mid-tw*0.5,
-                    text_y_centered(ry,rr[3],12.),12.,TEXT_PRIMARY,1.,false,true,Some(mw-122.));
+            let icon_x=mx+18.;
+            if !ui.ascii_icons {
+                if *ag==AgentKind::Shell {
+                    layer.push_text(atlas,">_",icon_x,text_y_centered(ry,rr[3],13.),13.,
+                        TEXT_SECONDARY,1.,true,true,None);
+                } else if !draw_agent_mark(layer,atlas,*ag,false,[icon_x,ry+rr[3]*0.5],16.,1.) {
+                    layer.push_text(atlas,"◇",icon_x,text_y_centered(ry,rr[3],15.),15.,
+                        TEXT_SECONDARY,1.,false,false,None);
+                }
             }
+            let tx=icon_x+if ui.ascii_icons {0.}else{28.};
+            let name=if *ag==AgentKind::Claude {"Claude Code"}else{friendly_agent_name(*ag)};
             let right_note = if *ag == AgentKind::Shell && ui.agent_placement == AgentLaunchPlacement::Current {
                 "复用或堆叠".to_string()
             } else if let Some(q) = telemetry.quotas.get(ag) {
@@ -139,8 +145,10 @@ pub(super) fn render_overlays(
             } else {
                 String::new()
             };
+            let nw=atlas.measure_text_width(&right_note,10.5,false).min((mw*0.34).floor());
+            layer.push_text(atlas,name,tx,text_y_centered(ry,rr[3],12.5),12.5,
+                TEXT_PRIMARY,1.,false,selected,Some(mx+mw-28.-nw-tx));
             if !right_note.is_empty() {
-                let nw = atlas.measure_text_width(&right_note, 10.5, false).min(rr[2]*0.5-43.);
                 layer.push_text(
                     atlas,
                     &right_note,
@@ -180,7 +188,8 @@ pub(super) fn render_overlays(
             ("Alt+Z", "放大当前面板或还原"),
             ("Alt+U / Alt+Shift+U", "撤销 / 重做布局"),
             ("Alt+W / Alt+Shift+W", "工程列表，r 改名 / 收起当前工程"),
-            ("Alt+E / G", "浏览目录 / Git 改动"),
+            ("Alt+E / G", "文件树 / Git 改动"),
+            ("Alt+R / Alt+Shift+R", "运行中心 / 运行默认配置"),
             ("Alt+B / Q", "切换侧栏 / 刷新 Agent 额度"),
             ("Alt+N / Alt+Shift+N", "通知中心 / 跳到未读面板"),
             ("Alt+M", "锁定或解锁当前面板，锁定时按键直通"),
@@ -201,7 +210,7 @@ pub(super) fn render_overlays(
             hw,
             hh,
             10.0,
-            rgba_hex(BG_L3, 0.99),
+            rgba_hex(BG_L2, 1.),
             1.0,
             rgba_hex(BORDER_STRONG, 1.0),
         );

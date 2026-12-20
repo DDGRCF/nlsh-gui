@@ -141,7 +141,7 @@ pub fn render(
         .round()
         .min(ui.height - h - 6.);
     let layer = draw.add_layer(None);
-    layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.48));
+    layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.38));
     layer.push_shadow(x, y, w, h, 12., 18., rgba_hex(0, 0.5));
     layer.push_rounded_rect(
         x,
@@ -281,11 +281,7 @@ pub fn render(
                 left + 12.,
                 text_y_centered(top, step - 2., 18.),
                 18.,
-                if hover {
-                    ACCENT_PRIMARY
-                } else {
-                    TEXT_SECONDARY
-                },
+                if hover { ACCENT_PRIMARY } else if e.row==i { TEXT_SECONDARY } else {TEXT_MUTED},
                 1.,
                 false,
                 true,
@@ -332,9 +328,9 @@ pub fn render(
                 } else if point_in_rect(ui.hover_pos, rect) {
                     BG_HOVER
                 } else {
-                    BG_L0
+                    BG_L2
                 },
-                if i == 2 { 0.28 } else { 0.95 },
+                if i == 2 { 0.18 } else { 0.95 },
             ),
             0.,
             [0.; 4],

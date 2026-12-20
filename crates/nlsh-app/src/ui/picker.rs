@@ -169,7 +169,7 @@ pub(super) fn render(
         Some(agent) => format!("选择 {} 面板", friendly_agent_name(agent)),
         None => "切换面板".to_owned(),
     };
-    let counter = if selected.is_none() && picker.digits.is_empty() {
+    let counter = if rows.len()==1 && picker.digits.is_empty(){String::new()} else if selected.is_none() && picker.digits.is_empty() {
         format!("— / {}", rows.len())
     } else if picker.digits.is_empty() {
         format!("{} / {}", idx + 1, rows.len())
@@ -231,15 +231,13 @@ pub(super) fn render(
             1.0,
         );
         let tx = x + 28.0 + bw.max(25.0);
-        let tx = tx + if super::cockpit::draw_agent_mark(layer,atlas,rec.agent,ui.ascii_icons,[tx,top+19.],14.,1.) {
-            22.
-        } else {
-            layer.push_text(atlas,friendly_agent_name(rec.agent),tx,text_y_centered(top,38.,12.),
-                12.,TEXT_PRIMARY,1.,false,true,Some(85.)) + 9.
-        };
+        let name_x=tx+if super::cockpit::draw_agent_mark(layer,atlas,rec.agent,ui.ascii_icons,[tx,top+19.],14.,1.){22.}else{0.};
+        let label=friendly_agent_name(rec.agent);
+        let tx=name_x+layer.push_text(atlas,label,name_x,text_y_centered(top,38.,12.),
+            12.,TEXT_PRIMARY,1.,false,true,Some((width-174.).clamp(42.,100.)))+10.;
         // 即使已放大单个面板，也显示它在完整布局中的相对位置。
         let right = x + width - 18.0;
-        if let Some(rect) = rects.get(&rec.id) {
+        if let Some(rect) = rects.get(&rec.id).filter(|_|rows.len()>1) {
             let mx = right - 24.0;
             let my = top + 11.0;
             layer.push_rounded_rect(
@@ -283,8 +281,8 @@ pub(super) fn render(
                 None,
             );
         }
-        let right = right - 36.0;
-        if rec.id == layout.focused {
+        let right = right - if rows.len()>1 {36.0}else{0.};
+        if rows.len()>1 && rec.id == layout.focused {
             layer.push_text(
                 atlas,
                 "当前",
@@ -298,11 +296,11 @@ pub(super) fn render(
                 None,
             );
         }
-        let right = right - 36.0;
+        let right = right - if rows.len()>1 {36.0}else{0.};
         if right > tx + 14.0 {
             layer.push_text(
                 atlas,
-                super::cockpit::session_title(rec).unwrap_or_default(),
+                super::cockpit::session_title(rec).unwrap_or_else(|| std::path::Path::new(&rec.cwd).file_name().and_then(|s|s.to_str()).unwrap_or(&rec.cwd)),
                 tx,
                 text_y_centered(top, 38.0, 12.0),
                 12.0,

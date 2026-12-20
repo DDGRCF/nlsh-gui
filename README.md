@@ -17,7 +17,14 @@ nlsh-gui 是为同时使用多个命令行工具的开发者设计的多面板�
 | 视频 | 操作 |
 | --- | --- |
 | [▶ 从一个终端拆出三个面板](https://raw.githubusercontent.com/DDGRCF/nlsh-gui/main/docs/media/layout.mp4) | 左边保留源码，右边上下分屏。放大测试输出，恢复布局，再交换两个面板并撤销。 |
-| [▶ 检查改动并运行测试](https://raw.githubusercontent.com/DDGRCF/nlsh-gui/main/docs/media/workflow.mp4) | 在 Git 面板选中改动的文件，查看差异，再从运行中心选择工程里的测试任务。 |
+| [▶ 检查改动并运行测试](https://raw.githubusercontent.com/DDGRCF/nlsh-gui/main/docs/media/workflow.mp4) | 在 Git 面板选中改动的文件，查看差异，再从运行中心执行测试。日志显示在弹窗内，收起后保留原布局。 |
+
+<details>
+<summary>查看运行中心和内置终端截图</summary>
+
+![运行中心显示任务输出、退出码和耗时，原来的三面板布局保持不变](docs/media/run.png)
+
+</details>
 
 ### 和 Agent 一起工作
 
@@ -26,7 +33,7 @@ nlsh-gui 是为同时使用多个命令行工具的开发者设计的多面板�
 | [![新建面板时选择 Agent 和分屏方向](docs/media/launcher.png)](docs/media/launcher.png) | [![Git 面板按文件展示增删行](docs/media/changes.png)](docs/media/changes.png) |
 
 1. **分配工作。** 用 `Alt+A` 在当前工程打开已安装的 Agent。让它修复问题，自己在旁边的 Shell 里继续工作。用 `Alt+P` 找回面板，或用 `Alt+N` 查看通知。
-2. **检查结果。** 用 `Alt+G` 逐个文件查看差异。工程已有兼容的 VS Code `tasks.json` 或 `launch.json` 时，按 `Alt+R` 就能选择任务或启动程序。这里支持运行和查看输出，不提供断点调试。
+2. **检查结果。** 用 `Alt+G` 逐个文件查看差异。工程已有兼容的 VS Code `tasks.json` 或 `launch.json` 时，按 `Alt+R` 就能选择任务或启动程序。弹窗里的内置终端显示输出、退出码和耗时，按 `Alt+R` 收起后任务继续运行。支持[前置和后置任务](docs/usage.md#任务与启动配置的依赖)，不提供断点调试。
 3. **把失败日志交给 Agent。** 在运行中心选中任务，按 `A` 选择当前工程里的 Agent。日志路径会填入它的输入框，检查后再发送。
 
 这些操作都可以直接用键盘或鼠标完成。启用[可选的本地模型](#可选的本地模型)后，还可以按 `Alt+Space` 说「打开一个 Pi，然后最大化它」。模型也会根据最近的对话生成面板标题，方便你区分多个会话。

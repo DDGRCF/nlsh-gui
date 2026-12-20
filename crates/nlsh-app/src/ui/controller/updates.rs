@@ -9,11 +9,24 @@ impl CockpitApp {
         let mut per_pane_bytes: HashMap<PaneId, usize> = HashMap::new();
         let mut check_exits = self.last_probe.elapsed() >= Duration::from_millis(500);
         while let Ok(msg) = self.pty_rx.try_recv() {
+            if let Some(rt)=self.run_terms.get_mut(&msg.pane_id) {
+                if rt.pty.child_pid!=msg.child_pid {continue;}
+                if msg.eof {
+                    if let Some(job)=self.ui.runs.jobs.get_mut(&msg.pane_id){job.eof=true;}
+                    check_exits=true;
+                } else {
+                    rt.vt.feed(&msg.bytes);
+                    dirty |= self.ui.runs.console_id()==Some(msg.pane_id);
+                    let count=per_pane_bytes.entry(msg.pane_id).or_default();
+                    *count+=msg.bytes.len();
+                    if *count>=64*1024 {break;}
+                }
+                continue;
+            }
             if self.panes.get(&msg.pane_id).is_none_or(|rt| rt.pty.child_pid != msg.child_pid) {
                 continue;
             }
             if msg.eof {
-                if let Some(job) = self.ui.runs.jobs.get_mut(&msg.pane_id) { job.eof = true; }
                 check_exits |= self.panes.contains_key(&msg.pane_id);
                 continue;
             }
@@ -101,13 +114,17 @@ impl CockpitApp {
 
         // Check before applying asynchronous plans, so an exited target cannot be reused.
         if check_exits {
+            let finished:Vec<_>=self.run_terms.iter().filter_map(|(&id,rt)| {
+                let j=self.ui.runs.jobs.get(&id)?;
+                if !j.eof || j.code.is_some(){return None;}
+                rt.pty.exit_code().map(|code|(id,code))
+            }).collect();
+            for (id,code) in finished {dirty|=self.finish_run(id,code);}
             let exited: Vec<_> = self.panes.iter().filter_map(|(&id, rt)| {
-                if self.ui.runs.jobs.get(&id).is_some_and(|j| !j.eof || j.code.is_some()) { return None; }
                 rt.pty.exit_code().map(|code| (id, code))
             }).collect();
             for (id, code) in exited {
                 dirty = true;
-                if self.finish_run(id, code) { continue; }
                 if self.panes.len() == 1 {
                     if let Some(rec) = self.registry.get_mut(id) {
                         rec.activity = AgentActivity::Exited(code);
@@ -353,7 +370,6 @@ impl CockpitApp {
 
             let mut probe_inputs = Vec::new();
             for (pid, rt) in &self.panes {
-                if self.ui.runs.jobs.contains_key(pid) { continue; }
                 if let Some(rec) = self.registry.get_mut(*pid) {
                     if matches!(rec.activity, AgentActivity::Exited(_)) {
                         continue;

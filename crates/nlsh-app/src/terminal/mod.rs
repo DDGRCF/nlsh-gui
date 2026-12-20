@@ -1,3 +1,4 @@
+mod diagnostics;
 pub mod pty;
 pub mod shell_hook;
 pub mod vt;

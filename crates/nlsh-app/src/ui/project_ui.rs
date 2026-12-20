@@ -251,19 +251,6 @@ pub(super) fn render(
             );
         }
         let active = *name == m.current;
-        layer.push_rounded_rect(
-            x + 19.,
-            top + 16.,
-            6.,
-            6.,
-            3.,
-            rgba_hex(
-                if active { ACCENT_PRIMARY } else { TEXT_MUTED },
-                if active { 1. } else { 0.45 },
-            ),
-            0.,
-            [0.; 4],
-        );
         let mut label = name.clone();
         while atlas.measure_text_width(&label, 13., false) > w - 182. && !label.is_empty() {
             label.pop();
@@ -274,7 +261,7 @@ pub(super) fn render(
         layer.push_text(
             atlas,
             &label,
-            x + 35.,
+            x + 18.,
             text_y_centered(top, 38., 13.),
             13.,
             TEXT_PRIMARY,
@@ -290,7 +277,7 @@ pub(super) fn render(
         } else {
             "后台"
         };
-        let info = format!("{count} 个面板   ·   {status}");
+        let info = if total==1 {format!("{count} 个面板")}else{format!("{count} 个面板   ·   {status}")};
         let ww = atlas.measure_text_width(&info, 11., false);
         layer.push_text(
             atlas,
@@ -298,11 +285,7 @@ pub(super) fn render(
             x + w - 20. - ww,
             text_y_centered(top, 38., 11.),
             11.,
-            if active {
-                ACCENT_PRIMARY
-            } else {
-                TEXT_SECONDARY
-            },
+            TEXT_SECONDARY,
             1.,
             false,
             false,

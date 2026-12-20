@@ -78,12 +78,12 @@ impl Menu {
                 && c == "h"
                 && matches!(self, Projects | Notices | Run | Share | Trust | Diff))
     }
-    fn actions(self, ui: &UiState, layout: &nlsh_layout::LayoutTree) -> Shortcuts {
+    fn actions(self, ui: &UiState, _layout: &nlsh_layout::LayoutTree) -> Shortcuts {
         let keys = self.more(ui);
         if self != Run {
             return keys;
         }
-        match ui.runs.selected_job(layout) {
+        match ui.runs.selected_job() {
             None => &keys[..1],
             Some(job) if job.code.is_some() => &keys[..2],
             Some(_) => keys,

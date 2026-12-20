@@ -145,6 +145,7 @@ impl CockpitApp {
     pub(super) fn input_target(&self) -> Option<(Surface, FocusTarget)> {
         if self.ui.menu_help.is_some() || !self.ui.window_focused || self.manual_close_pending() { return None; }
         let surface = self.surface();
+        if let Some(id)=self.ui.runs.input_id(){return Some((surface,FocusTarget::PaneTerminal(id)));}
         match surface {
             Surface::Workspace => Some((surface, self.ui.focus_target)),
             Surface::Editor => Some((surface, FocusTarget::CommandDock)),
@@ -183,6 +184,7 @@ impl CockpitApp {
         let Some(window) = self.window.clone() else { return };
         self.ui.window_maximized=window.is_maximized();
         let scope = (self.layout.pane_count()!=self.panes.len()).then(||self.scoped_registry());
+        self.refresh_run_console();
         let Some(renderer) = self.renderer.as_mut() else { return };
 
         let visible = self.layout.snapshot().visible_panes;

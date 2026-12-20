@@ -26,6 +26,7 @@ pub struct PanePty {
     child: Arc<Mutex<Box<dyn Child + Send + Sync>>>,
     pub child_pid: Option<u32>,
     closing: Arc<AtomicBool>,
+    warnings: Option<Arc<AtomicBool>>,
     _hook_guard: Option<HookRcGuard>,
     pub sources: Vec<nlsh_telemetry::history::Reference>,
 }
@@ -138,10 +139,13 @@ impl PanePty {
 
         let closing = Arc::new(AtomicBool::new(false));
         let reader_closing = closing.clone();
+        let warnings=log.as_ref().map(|_|Arc::new(AtomicBool::new(false)));
+        let flagged=warnings.clone();
         std::thread::Builder::new()
             .name(format!("pty-read-{pane_id}"))
             .spawn(move || {
                 let mut osc = OscStreamParser::new();
+                let mut diagnostics=flagged.as_ref().map(|_|super::diagnostics::Warnings::default());
                 let mut buf = [0u8; 8192];
                 loop {
                     let result = reader.read(&mut buf);
@@ -149,6 +153,9 @@ impl PanePty {
                     match result {
                         Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                         Ok(0) | Err(_) => {
+                            if let (Some(scan),Some(flag))=(&mut diagnostics,&flagged) {
+                                if scan.feed(&[]) {flag.store(true,Ordering::Relaxed);}
+                            }
                             // EOF is a wakeup hint. Only try_wait may decide to close the pane.
                             if tx.send(PtyMsg { pane_id, child_pid, bytes: vec![], osc_events: vec![], eof: true }).is_ok() {
                                 if let Some(w) = &wake_cb { w(); }
@@ -158,8 +165,12 @@ impl PanePty {
                         Ok(n) => {
                             let bytes = buf[..n].to_vec();
                             let osc_events = if let Some(file) = &mut log {
+                                if let (Some(scan),Some(flag))=(&mut diagnostics,&flagged) {
+                                    if scan.feed(&bytes) {flag.store(true,Ordering::Relaxed);diagnostics=None;}
+                                }
                                 // Program output is data, never a shell integration event.
                                 if let Err(e) = file.write_all(&bytes) {
+                                    if let Some(flag)=&flagged {flag.store(true,Ordering::Relaxed);}
                                     tracing::warn!("运行日志写入失败 {e}");
                                 }
                                 Vec::new()
@@ -191,9 +202,14 @@ impl PanePty {
             child: Arc::new(Mutex::new(child)),
             child_pid,
             closing,
+            warnings,
             _hook_guard: hook_guard,
             sources,
         })
+    }
+
+    pub fn has_warnings(&self) -> bool {
+        self.warnings.as_ref().is_some_and(|flag|flag.load(Ordering::Relaxed))
     }
 
     pub fn stop_output(&self) {

@@ -110,6 +110,7 @@ pub struct CockpitApp {
     layout: LayoutTree,
     registry: PaneRegistry,
     panes: HashMap<PaneId, PaneRuntime>,
+    run_terms: HashMap<PaneId, PaneRuntime>,
     retiring: tokio::task::JoinSet<()>,
     pty_tx: mpsc::SyncSender<PtyMsg>,
     pty_rx: mpsc::Receiver<PtyMsg>,
@@ -221,7 +222,7 @@ impl CockpitApp {
         let mut rec = PaneRecord::new(p1, args.cwd.to_string_lossy().into_owned());
         rec.pid = pty.child_pid;
         rec.ls_preview = read_dir_preview(&args.cwd);
-        rec.l1_title = "常驻 Bash 终端".into();
+        rec.l1_title = "Shell 终端".into();
         registry.insert(rec);
         panes.insert(
             p1,
@@ -255,6 +256,7 @@ impl CockpitApp {
             layout,
             registry,
             panes,
+            run_terms: HashMap::new(),
             retiring: tokio::task::JoinSet::new(),
             pty_tx,
             pty_rx,

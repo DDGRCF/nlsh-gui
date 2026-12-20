@@ -112,24 +112,64 @@ nice -n 10 env CARGO_BUILD_JOBS=1 CMAKE_BUILD_PARALLEL_LEVEL=1 MAKEFLAGS=-j1 car
 
 ## 运行与任务
 
-GUI 从当前目录向上查找最近一组 `.vscode/launch.json` 和 `.vscode/tasks.json`，到 Git 根目录为止。支持 JSONC 注释和尾逗号。没有配置时隐藏顶栏运行入口。工程内用 `Alt+R` 打开运行中心。点击顶栏的三角或按 `Alt+Shift+R` 使用当前默认配置，点击名称展开列表。
+GUI 从当前目录向上查找最近一组 `.vscode/launch.json` 和 `.vscode/tasks.json`，到 Git 根目录为止。支持 JSONC 注释和尾逗号。没有配置时隐藏顶栏运行入口。工程内用 `Alt+R` 打开或收起运行中心。启动和任务统一在弹窗下方的内置终端执行，实时显示彩色输出，不新增工作区面板、标签或系统窗口。收起后进程继续运行。点击顶栏的三角或按 `Alt+Shift+R` 使用当前默认配置，点击名称展开列表。
 
 | 操作 | 效果 |
 |---|---|
 | J/K、方向键、滚轮 | 选择配置或 Agent |
-| Enter | 执行选中配置，运行中则定位已有面板 |
+| Enter | 执行选中配置，运行中则切换到终端输入 |
+| Tab 或点击内置终端 | 进入输入模式，按 Esc 回到任务列表 |
+| PgUp / PgDn、终端内滚轮 | 滚动输出，列表模式按 End 跳到底部 |
 | R / X | 重启或停止，停止中再次按 X 强制结束该进程组 |
 | E | 在独立的 Neovim 面板中编辑对应的 JSONC 文件 |
 | A | 选择当前工程中的 Agent，将本地日志路径填入输入框，检查后自行发送 |
 | Esc | 返回上层或关闭运行中心 |
 
-首次执行及执行计划变化后需要确认。只运行可信工程。会话在本机记住最近使用的 48 个工程与配置组合，浏览列表不改变默认项，重启后需要重新授权。正常退出、失败或停止后保留输出面板。每次执行的原始 PTY 输出独立写入 `$XDG_STATE_HOME/nlsh-gui/runs/`，默认位于 `~/.local/state/nlsh-gui/runs/`，权限为 0600。日志可能包含程序自己打印的敏感内容，按需手动清理。
+首次执行及执行计划变化后需要确认。只运行可信工程。会话在本机记住最近使用的 48 个工程与配置组合，浏览列表不改变默认项，重启后需要重新授权。正常退出、失败或停止后保留终端输出。再次打开运行中心即可查看最近执行的配置和日志。每个会话最多保留 16 个配置的终端，优先回收最早启动且已结束的实例。每次执行的原始 PTY 输出独立写入 `$XDG_STATE_HOME/nlsh-gui/runs/`，默认位于 `~/.local/state/nlsh-gui/runs/`，权限为 0600。日志可能包含程序自己打印的敏感内容，按需手动清理。
 
 编辑器需要 PATH 中有 `nvim`，使用随 GUI 打包的 Lua 脚本，独立于用户的 Neovim 配置。按 `i` 进入插入模式。在字符串中输入 `/usr/`、`./` 或 `${workspaceFolder}/` 逐级补全，输入 `${` 选择变量。`cwd` 仅列目录，程序路径兼列文件。用 Tab、Shift+Tab 或方向键选择，Enter 接受，Esc 取消，Ctrl+S 保存。保存后等待目录刷新，按 Alt+R 运行。按 Esc 后输入 `:q` 退出编辑器。
 
 `${workspaceFolder}`、`${workspaceRoot}` 和本运行器的 `${cwd}` 均指向包含 `.vscode` 的工程根目录。还支持 `${workspaceFolderBasename}`、`${userHome}`、`${env:NAME}`、`${pathSeparator}` 和 `${/}`。补全保留变量，执行时再展开。未定义的变量会阻止启动。
 
 支持 Linux 下的 Bash shell、process 任务、dependsOn 串并行依赖、preLaunchTask、postDebugTask 和组合启动。可直接运行 Python、Node 和配置了 program 的原生程序。不启动调试器。attach、依赖 VS Code 扩展的命令、后台就绪检测、自定义 shell 和 envFile 暂未支持。
+
+运行结束后，终端上方显示结果、退出码和耗时。退出码为 0 表示成功。如果输出中有明确的警告标记（如 `warning:`、`[WARN]`、`警告：`），或日志写入失败，则显示警告。非零退出码按失败处理。用运行中心主动停止的进程单独显示为已停止。警告识别只覆盖常见文本格式，不会改变依赖执行顺序。
+
+### 任务与启动配置的依赖
+
+一个运行入口使用同一个内置终端和一份日志。用 `preLaunchTask` 指定前置任务，`postDebugTask` 在主程序自然退出后执行。前置任务失败时跳过主程序和后置任务。主程序失败时仍尝试后置任务，并保留主程序的退出码。手动停止会终止整个进程组，不保证执行清理任务。
+
+例如，以下 `.vscode/launch.json` 配置先构建和检查，再运行程序，最后收集报告。
+
+```json
+{
+  "version": "0.2.0",
+  "configurations": [{
+    "name": "Preview",
+    "type": "node",
+    "request": "launch",
+    "program": "${workspaceFolder}/preview.js",
+    "preLaunchTask": "Prepare",
+    "postDebugTask": "Report"
+  }]
+}
+```
+
+在 `.vscode/tasks.json` 中，`dependsOn` 只引用其他 Task 的标签。需要先执行多个任务再启动程序时，把它们组合为一个任务，交给 Launch 的 `preLaunchTask`。
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "Build", "type": "shell", "command": "npm run build" },
+    { "label": "Report", "type": "shell", "command": "npm run report" },
+    { "label": "Check", "type": "shell", "command": "npm test" },
+    { "label": "Prepare", "dependsOrder": "sequence", "dependsOn": ["Build", "Check"] }
+  ]
+}
+```
+
+运行 `Preview` 的顺序是 Build → Check → Preview → Report。单独运行 `Prepare` 只执行 Build 和 Check。串行依赖失败会终止后续步骤。多个依赖默认并行执行，共享输出，全部结束后才执行父任务。长期运行的服务建议单独启动，当前没有后台就绪检测。缺失引用、重名和循环依赖在启动前拦截。
 
 在仓库根目录下可执行 `python3 -B tests/test-run-editor.py` 验证两种配置的路径补全，需安装 Neovim 和 Python msgpack。
 

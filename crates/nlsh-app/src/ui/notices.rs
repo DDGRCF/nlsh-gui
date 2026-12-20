@@ -310,9 +310,10 @@ pub fn render(
         rect: [x, y, w, h],
         target: HitTarget::NoticeArea,
     });
+    let title=if c.count()==0 {"通知".into()} else {format!("通知    {} 未读",c.count())};
     layer.push_text(
         atlas,
-        &format!("通知中心    ·    {} 未读", c.count()),
+        &title,
         x + 18.,
         y + 15.,
         14.,
@@ -353,7 +354,7 @@ pub fn render(
     if c.items.is_empty() {
         layer.push_text(
             atlas,
-            "暂无 Agent 通知",
+            "暂无通知",
             x + 18.,
             y + 62.,
             12.,

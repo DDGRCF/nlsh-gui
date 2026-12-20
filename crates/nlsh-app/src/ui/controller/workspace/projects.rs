@@ -718,6 +718,7 @@ impl CockpitApp {
         } else {
             bail!("工程已不存在")
         }
+        self.ui.runs.rename_project(old,&new);
         self.ui.projects.selected = None;
         self.project_menu();
         self.ui.projects.selected = self.ui.projects.entries.iter().position(|e| e.0 == new);

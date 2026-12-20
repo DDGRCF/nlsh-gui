@@ -56,6 +56,23 @@ fn strings(v: &Value) -> Result<Vec<&str>> {
         .collect()
 }
 impl Catalog {
+    pub(super) fn add_running(&mut self, key: &str) {
+        let Some((kind, name)) = key.split_once(':') else {
+            return;
+        };
+        let kind = match kind {
+            "任务" => "任务",
+            "启动" => "启动",
+            "组合" => "组合",
+            _ => return,
+        };
+        self.entries.push(Entry {
+            kind,
+            name: name.into(),
+            default: false,
+            value: Value::String("配置已移除，仅可查看或停止原进程".into()),
+        });
+    }
     pub fn discover(cwd: &Path) -> Self {
         let mut c = Self::default();
         for root in cwd.ancestors() {
@@ -150,7 +167,16 @@ impl Planner<'_> {
     }
     fn step(&mut self, i: usize) -> Result<String> {
         ensure!(self.remaining > 0 && self.stack.len() < 16, "任务依赖过多");
-        ensure!(!self.stack.contains(&i), "任务循环依赖");
+        if self.stack.contains(&i) {
+            let chain = self
+                .stack
+                .iter()
+                .chain([&i])
+                .map(|&index| self.catalog.entries[index].key())
+                .collect::<Vec<_>>()
+                .join(" → ");
+            bail!("检测到循环依赖 {chain}");
+        }
         self.remaining -= 1;
         self.stack.push(i);
         let e = self.catalog.entries.get(i).context("未选择配置")?;
@@ -169,19 +195,42 @@ impl Planner<'_> {
         );
         ensure!(v["isBackground"] != true, "暂不支持后台就绪检测");
         let mut steps = vec![];
-        if let Some(name) = v["preLaunchTask"].as_str() {
-            steps.push(self.named(name, "任务")?)
-        }
-        let deps = strings(&v["dependsOn"])?
-            .into_iter()
-            .map(|d| self.named(d, "任务"))
-            .collect::<Result<Vec<_>>>()?;
-        if !deps.is_empty() {
-            steps.push(if v["dependsOrder"] == "sequence" {
-                deps.join(" && ")
-            } else {
-                parallel(deps)
-            })
+        if e.kind == "任务" {
+            ensure!(
+                v["preLaunchTask"].is_null() && v["postDebugTask"].is_null(),
+                "任务依赖请使用 dependsOn"
+            );
+            ensure!(
+                v["dependsOrder"].is_null()
+                    || v["dependsOrder"] == "sequence"
+                    || v["dependsOrder"] == "parallel",
+                "dependsOrder 需要 sequence 或 parallel"
+            );
+            let deps = strings(&v["dependsOn"])?
+                .into_iter()
+                .map(|d| self.named(d, "任务"))
+                .collect::<Result<Vec<_>>>()?;
+            if !deps.is_empty() {
+                steps.push(if v["dependsOrder"] == "sequence" {
+                    deps.join(" && ")
+                } else {
+                    parallel(deps)
+                })
+            }
+        } else {
+            ensure!(
+                v["dependsOn"].is_null() && v["dependsOrder"].is_null(),
+                "启动前的任务请使用 preLaunchTask"
+            );
+            for field in ["preLaunchTask", "postDebugTask"] {
+                ensure!(
+                    v[field].is_null() || v[field].is_string(),
+                    "{field} 需要任务名称"
+                );
+            }
+            if let Some(name) = v["preLaunchTask"].as_str() {
+                steps.push(self.named(name, "任务")?)
+            }
         }
         if e.kind == "组合" {
             let parts = strings(&v["configurations"])?
@@ -191,7 +240,9 @@ impl Planner<'_> {
             ensure!(!parts.is_empty(), "组合为空");
             steps.push(parallel(parts))
         } else if e.kind != "任务" || !v["command"].is_null() {
-            let mut body = command(&self.catalog.root, v, e.kind == "任务")?;
+            let cmd = command(&self.catalog.root, v, e.kind == "任务")?;
+            let label = quote(&format!("{} · {}", e.kind, e.name));
+            let mut body = format!(r#"( printf '\033[36m%s\033[0m\n' {label} >&2; {cmd} )"#);
             if let Some(name) = v["postDebugTask"].as_str() {
                 let post = self.named(name, "任务")?;
                 body = format!("( {body}; rc=$?; {post}; end=$?; ((rc)) && exit $rc; exit $end )");
@@ -418,5 +469,43 @@ mod tests {
         let out = execute(Value::Null, t, 0);
         assert_eq!(out.status.code(), Some(7));
         assert!(!String::from_utf8(out.stdout).unwrap().contains("second"));
+    }
+
+    #[test]
+    fn launch_with_sequential_build_and_cleanup() {
+        let launch = serde_json::json!({"configurations":[{"name":"app","request":"launch","type":"native",
+            "program":"/bin/echo","args":["main"],"preLaunchTask":"suite","postDebugTask":"cleanup"}]});
+        let mut tasks = serde_json::json!({"tasks":[
+            {"label":"suite","dependsOn":["build","check"],"dependsOrder":"sequence"},
+            {"label":"build","command":"echo build"},
+            {"label":"cleanup","command":"echo cleanup"},
+            {"label":"check","command":"echo check"}
+        ]});
+        let out = execute(launch.clone(), tasks.clone(), 0);
+        assert!(out.status.success());
+        assert_eq!(out.stdout, b"build\ncheck\nmain\ncleanup\n");
+        tasks["tasks"][1]["command"] = "exit 9".into();
+        let out = execute(launch.clone(), tasks.clone(), 0);
+        assert_eq!(out.status.code(), Some(9));
+        assert!(out.stdout.is_empty());
+        tasks["tasks"][1]["dependsOn"] = "suite".into();
+        let mut c = Catalog::default();
+        c.add("launch.json", &launch).unwrap();
+        c.add("tasks.json", &tasks).unwrap();
+        assert!(c
+            .plan(1)
+            .unwrap_err()
+            .to_string()
+            .contains("任务:suite → 任务:build → 任务:suite"));
+    }
+    #[test]
+    fn depends_on_resolves_only_task_labels() {
+        let tasks = serde_json::json!({"tasks":[{"label":"suite","dependsOn":"launch:app"},
+            {"label":"launch:app","command":"echo task"},{"label":"bad","dependsOn":"launch:missing"}]});
+        assert_eq!(execute(Value::Null, tasks.clone(), 0).stdout, b"task\n");
+        let mut c = Catalog::default();
+        c.add("tasks.json", &tasks).unwrap();
+        c.add("launch.json",&serde_json::json!({"configurations":[{"name":"missing","type":"native","request":"launch","program":"/bin/true"}]})).unwrap();
+        assert!(c.plan(2).is_err());
     }
 }

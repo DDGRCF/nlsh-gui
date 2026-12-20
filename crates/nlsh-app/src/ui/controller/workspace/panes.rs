@@ -10,7 +10,6 @@ impl CockpitApp {
         raw_input: &str,
     ) -> Result<()> {
         if let Some(rec) = self.registry.get(dest) {
-            anyhow::ensure!(!self.ui.runs.jobs.contains_key(&dest), "运行面板不支持原地替换");
             // An idle Agent still owns its PTY. Keep it behind the new tab.
             if rec.agent.is_agent() || rec.is_alt_screen || rec.command_running
                 || rec.pid.is_some_and(nlsh_telemetry::proc_bind::foreground_command)
@@ -125,24 +124,16 @@ impl CockpitApp {
 
     pub(in crate::ui::controller) fn init_with_agent(&mut self, id: PaneId, agent: AgentKind, cwd: &Path,
                        launch_cmd: &str, argv: &[String], sources: Vec<nlsh_telemetry::history::Reference>) -> Result<()> {
-        self.init_logged(id, agent, cwd, launch_cmd, argv, sources, None)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::ui::controller) fn init_logged(&mut self, id: PaneId, agent: AgentKind, cwd: &Path,
-                   launch_cmd: &str, argv: &[String], sources: Vec<nlsh_telemetry::history::Reference>,
-                   log: Option<std::fs::File>) -> Result<()> {
-        let logging = log.is_some();
-        let pty = PanePty::spawn_logged(
+        let pty = PanePty::spawn_with_agent(
             id,
             &self.cfg.shell,
             cwd,
             80,
             24,
             self.pty_tx.clone(),
-            Some(Arc::clone(&self.wake_cb)), argv, sources, log,
+            Some(Arc::clone(&self.wake_cb)), argv, sources,
         )?;
-        if let Some(runtime) = self.rt.as_ref().filter(|_| !logging) {
+        if let Some(runtime) = self.rt.as_ref() {
             pty.watch_exit(runtime, self.pty_tx.clone(), self.wake_cb.clone());
         }
         let mut rec = PaneRecord::new(id, cwd.to_string_lossy().into_owned());

@@ -208,8 +208,13 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
             WindowEvent::Ime(_) if self.ui.agent_menu_open => {}
             WindowEvent::MouseWheel { delta, .. } if self.ui.runs.open => {
                 let d = match delta { MouseScrollDelta::LineDelta(_,y) => y, MouseScrollDelta::PixelDelta(p) => p.y as f32 };
-                self.run_action(runner::Action::Move(if d>0. {-1} else {1}));
+                if !self.scroll_run_console(if d>0. {3} else {-3}) {
+                    self.run_action(runner::Action::Move(if d>0. {-1} else {1}));
+                }
                 if let Some(w)=&self.window { w.request_redraw(); }
+            }
+            WindowEvent::Ime(Ime::Commit(text)) if self.ui.runs.input_id().is_some() => {
+                self.write_run_input(text.as_bytes());
             }
             WindowEvent::MouseWheel { .. } | WindowEvent::Ime(_) if self.ui.settings.is_some() || self.ui.runs.open => {}
             WindowEvent::MouseWheel { delta, .. } => {
@@ -429,6 +434,10 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                     && matches!(key, Key::Character(c) if c.eq_ignore_ascii_case("q"));
                 if !quit && !matches!(key, Key::Named(NamedKey::Control | NamedKey::Shift)) {
                     self.quit_armed = None;
+                }
+                if self.run_console_key(&event) {
+                    if let Some(w)=&self.window { w.request_redraw(); }
+                    return;
                 }
                 if let Some(menu)=crate::ui::menu::Menu::current(&self.ui) {
                     let toggle=menu.help_key(&self.ui,key,self.mods);

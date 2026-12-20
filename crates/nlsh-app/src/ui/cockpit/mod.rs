@@ -859,8 +859,6 @@ pub fn render_cockpit(
         });
 
         let text_alpha = (0.86 + 0.14 * focus_t) * appear_t;
-        let default_bg = [0x12, 0x15, 0x1D, 0xFF];
-        let sf = atlas.scale_factor.max(1.0);
         let sel_range = ui
             .selection
             .filter(|s| s.pane == pane_id && !s.is_empty())
@@ -883,60 +881,7 @@ pub fn render_cockpit(
             let cw = atlas.mono_cell_w;
             let lh = atlas.mono_line_h;
             let fsize = atlas.mono_font_size;
-            let max_r = grid.rows.min(vis_rows);
-            let max_c = grid.cols.min(vis_cols);
-
-            for r in 0..max_r {
-                let ry = body_y + r as f32 * lh;
-                for c in 0..max_c {
-                    let idx = r as usize * grid.cols as usize + c as usize;
-                    let cell = &grid.cells[idx];
-                    let cx = body_x + c as f32 * cw;
-                    if cell.bg != default_bg {
-                        layer.push_rect(cx, ry, cw, lh, rgba_u8(cell.bg, appear_t));
-                    }
-                    if let Some(((sr, sc), (er, ec))) = sel_range {
-                        let ru = r as usize;
-                        let cu = c as usize;
-                        let in_sel = (ru > sr && ru < er)
-                            || (ru == sr && ru == er && cu >= sc && cu <= ec)
-                            || (ru == sr && ru < er && cu >= sc)
-                            || (ru == er && ru > sr && cu <= ec);
-                        if in_sel {
-                            layer.push_rect(cx, ry, cw, lh, rgba_hex(SELECTION_BG, 0.28 * appear_t));
-                        }
-                    }
-                    if cell.wide_spacer || cell.ch == ' ' || cell.ch == '\0' {
-                        continue;
-                    }
-                    if let Some(pg) = atlas.mono_char_glyph(cell.ch, fsize, cell.bold, cell.italic) {
-                        let col = if pg.entry.is_color {
-                            [1.0, 1.0, 1.0, text_alpha]
-                        } else {
-                            rgba_u8(cell.fg, text_alpha)
-                        };
-                        layer.glyphs.push(GlyphInstance {
-                            rect: [
-                                ((cx + pg.x) * sf).round() / sf,
-                                ((ry + pg.y) * sf).round() / sf,
-                                pg.w,
-                                pg.h,
-                            ],
-                            uv: pg.entry.uv,
-                            color: col,
-                        });
-                    }
-                    if cell.underline {
-                        layer.push_rect(
-                            cx,
-                            ry + lh - 2.0,
-                            cw,
-                            1.0,
-                            rgba_u8(cell.fg, text_alpha),
-                        );
-                    }
-                }
-            }
+            terminal_cells(layer, atlas, grid, [body_x,body_y], (vis_cols,vis_rows), sel_range, appear_t,text_alpha);
 
             if grid.cursor_visible && grid.cursor_row < vis_rows && grid.cursor_col < vis_cols {
                 let cur_x = body_x + grid.cursor_col as f32 * cw;
@@ -1150,3 +1095,69 @@ pub fn render_cockpit(
 
 #[cfg(test)]
 mod tests;
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn terminal_cells(layer:&mut DrawLayer,atlas:&mut GlyphAtlas,grid:&RenderGrid,
+    [body_x,body_y]:[f32;2],(vis_cols,vis_rows):(u16,u16),
+    sel_range:Option<((usize,usize),(usize,usize))>,appear_t:f32,text_alpha:f32){
+    let cw=atlas.mono_cell_w;
+    let lh=atlas.mono_line_h;
+    let default_bg = [0x12, 0x15, 0x1D, 0xFF];
+    let sf = atlas.scale_factor.max(1.0);
+    let fsize = atlas.mono_font_size;
+    let max_r = grid.rows.min(vis_rows);
+    let max_c = grid.cols.min(vis_cols);
+
+    for r in 0..max_r {
+        let ry = body_y + r as f32 * lh;
+        for c in 0..max_c {
+            let idx = r as usize * grid.cols as usize + c as usize;
+            let cell = &grid.cells[idx];
+            let cx = body_x + c as f32 * cw;
+            if cell.bg != default_bg {
+                layer.push_rect(cx, ry, cw, lh, rgba_u8(cell.bg, appear_t));
+            }
+            if let Some(((sr, sc), (er, ec))) = sel_range {
+                let ru = r as usize;
+                let cu = c as usize;
+                let in_sel = (ru > sr && ru < er)
+                    || (ru == sr && ru == er && cu >= sc && cu <= ec)
+                    || (ru == sr && ru < er && cu >= sc)
+                    || (ru == er && ru > sr && cu <= ec);
+                if in_sel {
+                    layer.push_rect(cx, ry, cw, lh, rgba_hex(SELECTION_BG, 0.28 * appear_t));
+                }
+            }
+            if cell.wide_spacer || cell.ch == ' ' || cell.ch == '\0' {
+                continue;
+            }
+            if let Some(pg) = atlas.mono_char_glyph(cell.ch, fsize, cell.bold, cell.italic) {
+                let col = if pg.entry.is_color {
+                    [1.0, 1.0, 1.0, text_alpha]
+                } else {
+                    rgba_u8(cell.fg, text_alpha)
+                };
+                layer.glyphs.push(GlyphInstance {
+                    rect: [
+                        ((cx + pg.x) * sf).round() / sf,
+                        ((ry + pg.y) * sf).round() / sf,
+                        pg.w,
+                        pg.h,
+                    ],
+                    uv: pg.entry.uv,
+                    color: col,
+                });
+            }
+            if cell.underline {
+                layer.push_rect(
+                    cx,
+                    ry + lh - 2.0,
+                    cw,
+                    1.0,
+                    rgba_u8(cell.fg, text_alpha),
+                );
+            }
+        }
+    }
+
+}
