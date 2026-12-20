@@ -2954,7 +2954,7 @@ impl CockpitApp {
         if let Some(name) = &self.session_name {
             title.push_str(&format!("  ·  {name}"));
         }
-        let attrs = Window::default_attributes()
+        let attrs = super::desktop::attributes()
             .with_title(title)
             .with_decorations(false)
             .with_min_inner_size(LogicalSize::new(360.,260.))

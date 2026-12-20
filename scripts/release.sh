@@ -21,7 +21,7 @@ work=$(mktemp -d /tmp/nlsh-release.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 pkg=$work/nlsh-gui
 mkdir -p "$pkg/bin"
-git archive "$sha" LICENSE README.md AGENTS.md AGENT_API.md docs/{usage,release,release-notes,model-card}.md config \
+git archive "$sha" LICENSE README.md AGENTS.md AGENT_API.md docs/{usage,release,release-notes,model-card}.md config packaging \
     scripts/{download-model.sh,nlsh-pi.mjs,start-inference.sh} \
     crates/nlsh-app/{assets/{agent-icons,file-icons}/LICENSE.txt,src/ui/session-read.mjs} |
     tar -x -C "$pkg"

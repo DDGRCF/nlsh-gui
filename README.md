@@ -1,3 +1,5 @@
+<p align="center"><img src="packaging/io.github.DDGRCF.NlshGui.png" width="112" alt="nlsh-gui"></p>
+
 # nlsh-gui
 
 Linux 原生多面板终端。把 Shell、Claude Code、Codex、Pi 等放进同一个工程，切换布局、查看 Git 改动、运行任务，关掉窗口后还能接回正在工作的会话。
@@ -10,10 +12,10 @@ Linux 原生多面板终端。把 Shell、Claude Code、Codex、Pi 等放进同�
 
 ```bash
 # Ubuntu 24.04
-sudo apt install curl libgomp1 libstdc++6 libxkbcommon0 libvulkan1 mesa-vulkan-drivers fonts-noto-cjk
+sudo apt install git curl libgomp1 libstdc++6 libxkbcommon0 libvulkan1 mesa-vulkan-drivers fonts-noto-cjk
 
 # Fedora 43
-sudo dnf install curl libgomp libstdc++ libxkbcommon vulkan-loader mesa-vulkan-drivers google-noto-sans-cjk-fonts
+sudo dnf install git curl libgomp libstdc++ libxkbcommon vulkan-loader mesa-vulkan-drivers google-noto-sans-cjk-fonts
 ```
 
 下载安装脚本，检查后执行。默认只安装程序，不需要管理员权限。
@@ -24,6 +26,8 @@ bash /tmp/nlsh-install.sh
 export PATH="$HOME/.local/bin:$PATH"
 nlsh-gui --no-model
 ```
+
+在 GNOME 中按 Super，搜索 `nlsh` 或“终端”即可启动，也可以右键固定到收藏夹。首次安装希望启用本地模型时，将上面的安装命令改为 `bash /tmp/nlsh-install.sh --with-model`，直接从应用菜单启动。
 
 重新执行脚本可升级。程序位于 `~/.local/opt/nlsh-gui/`，入口是 `~/.local/bin/nlsh-gui`。也可以手动下载压缩包和 `SHA256SUMS`，校验、解压后执行 `./nlsh-gui/bin/nlsh-gui --no-model`，保留同目录下的配置和资源。已打开的会话继续运行原版本。
 
@@ -47,10 +51,10 @@ nlsh-gui --session work --status # 查看窗口和面板状态
 
 Qwen3-0.6B v25（Q4_K_M，约 379 MiB）负责面板操作和最近消息标题，不执行模型生成的 Shell 命令。启用后按 `Alt+Space`，例如输入“打开一个 Pi，然后最大化它”。默认优先当前工程和焦点面板。标题手动改名后停止自动总结。
 
-模型与程序分开分发。当前公开版本只提供程序，Hugging Face 仓库地址待发布。已有 GGUF 可在设置中粘贴绝对路径，或用 `nlsh-gui --session ai --model /path/to/model.gguf`。下载脚本校验 SHA-256 后才替换文件。使用 `--no-model` 启动的宿主固定关闭模型，请用新会话测试。
+模型与程序分开分发。[Hugging Face 模型仓库](https://huggingface.co/DDGRCF/nlsh-gui-qwen3-0.6b-gguf) 提供权重和模型卡。已有 GGUF 可在设置中粘贴绝对路径，或用 `nlsh-gui --session ai --model /path/to/model.gguf`。下载脚本校验 SHA-256 后才替换文件。使用 `--no-model` 启动的宿主固定关闭模型，请用新会话测试。
 
 ```bash
-# 模型公开后可单独获取，也可以在首次安装时使用 --with-model
+# 安装后可单独获取，也可以在首次安装时使用 --with-model
 bash /tmp/nlsh-install.sh --model-only
 nlsh-gui --session ai
 ```

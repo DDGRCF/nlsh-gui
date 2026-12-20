@@ -17,3 +17,4 @@ pub(crate) mod settings;
 mod menu;
 mod chrome;
 mod dock_status;
+mod desktop;

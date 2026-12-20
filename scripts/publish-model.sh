@@ -5,7 +5,7 @@ repo=${1:?usage: scripts/publish-model.sh user/model-repo}
 name=$(<config/native-models.txt)
 [[ $name =~ ^[a-zA-Z0-9._-]+\.gguf$ && $repo =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]] || exit 2
 printf '%s  %s\n' "$(<config/model.sha256)" "models/$name" | sha256sum --check --strict -
-uv run --no-project --with huggingface_hub python - "$repo" "$name" <<'PY'
+uv run --no-project --with huggingface_hub --with socksio python - "$repo" "$name" <<'PY'
 import sys
 from pathlib import Path
 from huggingface_hub import HfApi, CommitOperationAdd

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=nlsh-gui
+GenericName=Multi-pane Terminal
+GenericName[zh_CN]=多面板终端
+GenericName[zh_TW]=多面板終端機
+Comment=Manage terminals, coding agents and projects
+Comment[zh_CN]=管理终端、编程助手与工程
+Exec=nlsh-gui
+Icon=io.github.DDGRCF.NlshGui
+Terminal=false
+StartupWMClass=io.github.DDGRCF.NlshGui
+Categories=System;TerminalEmulator;
+Keywords=nlsh;terminal;shell;agent;codex;claude;pi;终端;終端;助手;工程;

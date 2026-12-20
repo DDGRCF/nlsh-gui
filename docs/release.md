@@ -39,5 +39,5 @@ NLSH_VERSION=v0.1.0 bash scripts/install.sh
 ## 模型更新
 
 1. 只选准备公开的最终量化 GGUF，审核来源、授权、隐私与评测。更新 `config/native-models.txt`、`config/model.sha256` 和 [模型卡](model-card.md)。
-2. 用 `uvx --from huggingface_hub hf auth login` 登录自己的写入账号。执行 `scripts/publish-model.sh 用户名/模型仓库`。脚本只上传 GGUF 和模型卡。不要上传整个 models 目录。
+2. 用 `uvx --with socksio --from huggingface_hub hf auth login` 登录自己的写入账号。执行 `scripts/publish-model.sh 用户名/模型仓库`。脚本只上传 GGUF 和模型卡。不要上传整个 models 目录。
 3. 将公开的模型仓库 ID 写入 `config/model-repo.txt`。新权重使用新文件名，保留旧版文件供已安装的版本下载。用空目录运行 `scripts/download-model.sh "$sandbox/models"`，再用 `--model` 和 `--smoke-test` 校验。

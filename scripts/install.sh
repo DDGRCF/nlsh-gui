@@ -47,4 +47,23 @@ if [[ ! -d $base/$version ]]; then mv -T nlsh-gui "$base/$version"; fi
 ln -s "$version" current
 mv -Tf current "$base/current"
 if [[ ! -L $link ]]; then ln -s "$base/current/bin/nlsh-gui" "$link"; fi
+# A custom prefix must not register test installations in the user's desktop.
+data=$prefix/share
+if [[ -z ${NLSH_PREFIX:-} ]]; then data=${XDG_DATA_HOME:-"$data"}; fi
+id=io.github.DDGRCF.NlshGui
+assets=$base/current/packaging
+install -Dm644 "$assets/$id.png" "$data/icons/hicolor/512x512/apps/$id.png"
+# Exec is parsed by the desktop launcher, without a shell or PATH lookup.
+exe=${link//%/%%}
+exe=${exe//\\/\\\\}
+exe=${exe//\"/\\\"}
+exe=${exe//\$/\\$}
+exe=${exe//\`/\\\`}
+exe=${exe//\\/\\\\}
+while IFS= read -r line; do
+    if [[ $line == Exec=* ]]; then printf 'Exec="%s"\n' "$exe"; else printf '%s\n' "$line"; fi
+done < "$assets/$id.desktop" > "$id.desktop"
+install -Dm644 "$id.desktop" "$data/applications/$id.desktop"
+if command -v update-desktop-database >/dev/null; then update-desktop-database "$data/applications" || true; fi
+if command -v gtk-update-icon-cache >/dev/null; then gtk-update-icon-cache -qtf "$data/icons/hicolor" || true; fi
 echo "已安装 $link。已有会话仍使用原版本，可用 --session 新名称 启动新版。"
