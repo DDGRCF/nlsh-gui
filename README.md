@@ -2,9 +2,34 @@
 
 # nlsh-gui
 
-Linux 原生多面板终端。把 Shell、Claude Code、Codex、Pi 等放进同一个工程，切换布局、查看 Git 改动、运行任务，关掉窗口后还能接回正在工作的会话。
+**在一个 Linux 终端窗口里，让编程 Agent 写代码，自己看改动、跑测试、跟日志。**
 
-[下载程序](https://github.com/DDGRCF/nlsh-gui/releases/latest) · [操作手册](docs/usage.md) · [Agent API](docs/agent-api.md) · [开发指南](AGENTS.md) · [发布流程](docs/release.md)
+nlsh-gui 是为同时使用多个命令行工具的开发者设计的多面板终端。你可以把 Claude Code、Codex、Pi 和普通 Shell 放进同一个工程。切换工程时，原来的任务继续运行。关掉窗口再回来，也能接着看刚才的输出。
+
+[下载安装](#安装) · [操作演示](#操作演示) · [快捷键](#第一次使用) · [操作手册](docs/usage.md) · [Agent API](docs/agent-api.md) · [开发指南](AGENTS.md) · [发布流程](docs/release.md)
+
+![nlsh-gui 三面板工作区，左侧是文件树和源码，右侧是 Git 差异和单元测试结果](docs/media/workspace.png)
+
+## 操作演示
+
+下面的截图和视频来自 Linux 桌面上的真实窗口。示例工程 Orbit 有一个布局问题，终端行数为奇数时，最下面会少一行。我们用三个面板同时查看分屏代码、修复前后的差异和测试结果。
+
+| 视频 | 操作 |
+| --- | --- |
+| [▶ 从一个终端拆出三个面板](https://raw.githubusercontent.com/DDGRCF/nlsh-gui/main/docs/media/layout.mp4) | 左边保留源码，右边上下分屏。放大测试输出，恢复布局，再交换两个面板并撤销。 |
+| [▶ 检查改动并运行测试](https://raw.githubusercontent.com/DDGRCF/nlsh-gui/main/docs/media/workflow.mp4) | 在 Git 面板选中改动的文件，查看差异，再从运行中心选择工程里的测试任务。 |
+
+### 和 Agent 一起工作
+
+| 选择 Agent 和放置位置 | 查看 Git 改动 |
+| --- | --- |
+| [![新建面板时选择 Agent 和分屏方向](docs/media/launcher.png)](docs/media/launcher.png) | [![Git 面板按文件展示增删行](docs/media/changes.png)](docs/media/changes.png) |
+
+1. **分配工作。** 用 `Alt+A` 在当前工程打开已安装的 Agent。让它修复问题，自己在旁边的 Shell 里继续工作。用 `Alt+P` 找回面板，或用 `Alt+N` 查看通知。
+2. **检查结果。** 用 `Alt+G` 逐个文件查看差异。工程已有兼容的 VS Code `tasks.json` 或 `launch.json` 时，按 `Alt+R` 就能选择任务或启动程序。这里支持运行和查看输出，不提供断点调试。
+3. **把失败日志交给 Agent。** 在运行中心选中任务，按 `A` 选择当前工程里的 Agent。日志路径会填入它的输入框，检查后再发送。
+
+这些操作都可以直接用键盘或鼠标完成。启用[可选的本地模型](#可选的本地模型)后，还可以按 `Alt+Space` 说「打开一个 Pi，然后最大化它」。模型也会根据最近的对话生成面板标题，方便你区分多个会话。
 
 ## 安装
 
