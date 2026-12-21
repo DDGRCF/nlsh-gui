@@ -102,8 +102,7 @@ impl CockpitApp {
             return;
         }
         if !self.model_enabled(){
-            clipboard_copy(path.to_string_lossy().into_owned());
-            self.show_toast("路径已复制",0x58A6FF);
+            self.copy_text(path.to_string_lossy().into_owned());
             return;
         }
         let ins = format!("{} ", shell_quote(&path.to_string_lossy()));
@@ -136,9 +135,7 @@ impl CockpitApp {
         }
         if !self.ui.explorer.active { return false; }
         if alt && (matches!(key, Key::Named(NamedKey::Space)) || matches!(ch.to_ascii_lowercase().as_str(), "g" | "p" | "n" | "b" | " ")) {
-            let overlay = self.ui.explorer_overlay();
             self.ui.explorer.close();
-            if overlay && ch.eq_ignore_ascii_case("b") { return true; }
             return false;
         }
         let data = &self.ui.shell_sidebar;
@@ -196,7 +193,7 @@ impl CockpitApp {
             _ if !searching && ch.eq_ignore_ascii_case("y") && !repeat => {
                 let paths=e.targets(data);
                 if !paths.is_empty(){
-                    clipboard_copy(paths.iter().map(|p|p.to_string_lossy()).collect::<Vec<_>>().join("\n"));
+                    self.copy_text(paths.iter().map(|p|p.to_string_lossy()).collect::<Vec<_>>().join("\n"));
                 }
             }
             _ if !searching && !repeat && !ctrl && !alt && ch == "0" => {

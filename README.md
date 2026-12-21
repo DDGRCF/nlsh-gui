@@ -36,7 +36,7 @@ nlsh-gui 是为同时使用多个命令行工具的开发者设计的多面板�
 | [![新建面板时选择 Agent 和创建方式](docs/media/launcher.png)](docs/media/launcher.png) | [![Git 面板按文件展示增删行](docs/media/changes.png)](docs/media/changes.png) |
 
 1. **分配工作。** 用 `Alt+A` 在当前工程打开已安装的 Agent。让它修复问题，自己在旁边的 Shell 里继续工作。用 `Alt+P` 找回面板，或用 `Alt+N` 查看通知。
-2. **检查结果。** 用 `Alt+G` 逐个文件查看差异。工程已有兼容的 VS Code `tasks.json` 或 `launch.json` 时，按 `Alt+R` 就能选择任务或启动程序。内置终端显示输出、退出码和耗时，可按 `b` 停靠到工作区底部，按 `Alt+R` 收起后任务继续运行。支持[前置和后置任务](docs/usage.md#任务与启动配置的依赖)，不提供断点调试。
+2. **检查结果。** 用 `Alt+G` 逐个文件查看差异。工程有 `.vscode/tasks.json` 时，按 `Alt+R` 选择并执行任务。内置终端显示输出、退出码和耗时，可按 `b` 停靠到工作区底部，按 `Alt+R` 收起后任务继续运行。支持[串行和并行任务依赖](docs/usage.md#任务依赖)。
 3. **把失败日志交给 Agent。** 在运行中心选中任务，按 `A` 选择当前工程里的 Agent。日志路径会填入它的输入框，检查后再发送。
 
 这些操作都可以直接用键盘或鼠标完成。启用[可选的本地模型](#可选的本地模型)后，还可以按 `Alt+Space` 说「打开一个 Pi，然后最大化它」。模型也会根据最近的对话生成面板标题，方便你区分多个会话。
@@ -52,6 +52,8 @@ sudo apt install git curl libgomp1 libstdc++6 libxkbcommon0 libvulkan1 mesa-vulk
 # Fedora 42 / 43
 sudo dnf install git curl libgomp libstdc++ libxkbcommon vulkan-loader mesa-vulkan-drivers google-noto-sans-cjk-fonts
 ```
+
+[终端复制与粘贴](docs/usage.md#终端复制与粘贴)需要剪贴板工具。Wayland 推荐安装 `wl-clipboard`，X11 可安装 `xclip` 或 `xsel`。
 
 下载安装脚本，检查后执行。默认只安装程序，不需要管理员权限。
 
@@ -150,7 +152,7 @@ nlsh-gui/
 │   ├── nlsh-brain/            推理服务、本地模型与标题摘要
 │   └── nlsh-telemetry/        进程绑定、工作状态、上下文与额度
 ├── config/                     策略、模型清单、提示词与输出语法
-├── integrations/               Pi 扩展与 Neovim 配置编辑器
+├── integrations/               Pi 扩展
 ├── packaging/                  GNOME 桌面入口和应用图标
 ├── scripts/                    安装更新、发布与 model/ 工具
 ├── tests/                      桌面交互、安装回滚和发行包测试
@@ -167,7 +169,7 @@ nlsh-gui/
 | 修改面板、工程与记忆 | `controller/workspace/`、`reorder.rs`、`motion.rs` | 焦点跟随、撤销重做、后台 PTY 存活 |
 | 接入 Agent 或交接 | `controller/agents/`、[Agent API](docs/agent-api.md) | 会话 ID、目标范围、显式确认 |
 | 新增自然语言动作 | `panel_plan/`、`controller/commands/` | 同名目标、撤回、失败停止、状态变化 |
-| 运行 Launch 和 Task | `controller/runner/`、`integrations/neovim/`（仓库根目录） | 变量展开、目录补全、进程退出和日志 |
+| 运行 VS Code 任务 | `controller/runner/` | 任务依赖、变量展开、进程退出和日志 |
 | 改变指令栏外观 | `cockpit/dock.rs`、`dock_status.rs` | 单行布局、窄窗口、输入光标 |
 
 ### 开发规范

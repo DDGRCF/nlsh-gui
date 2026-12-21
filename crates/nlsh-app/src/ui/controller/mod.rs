@@ -1,3 +1,5 @@
+mod clipboard;
+use clipboard::{clipboard_paste, Request as ClipRequest, Selection as ClipSelection};
 mod agents;
 mod workspace;
 mod commands;
@@ -20,7 +22,7 @@ pub(crate) use projects::valid_scoped_input;
 use crate::session::Action;
 use super::{settings, notices, reorder::Reorder, sidebar::{git, file_ops}};
 use crate::render::theme::{
-    TOP_BAR_H, PANE_GAP, PANE_HEADER_H, SIDEBAR_EXPANDED_W, SIDEBAR_SQUASHED_W,
+    TOP_BAR_H, PANE_GAP, PANE_HEADER_H, SIDEBAR_SQUASHED_W,
 };
 use crate::render::{GlyphAtlas, WgpuRenderer};
 use crate::terminal::{encode_winit_key, AlacrittyVtBackend, OscEvent, PanePty, PtyMsg, VtBackend};
@@ -77,6 +79,8 @@ struct PaneRuntime {
 }
 
 enum AsyncResult {
+    Copied(bool),
+    Paste(FocusTarget, Option<String>),
     Sessions(uuid::Uuid,Result<Vec<String>>),
     Hosts(uuid::Uuid,Vec<String>),
     Index(uuid::Uuid,Vec<PathBuf>),
@@ -133,6 +137,7 @@ pub struct CockpitApp {
     start_model: Option<mpsc::Sender<()>>,
     launches: launcher::LaunchHistory,
     pi_extension: Option<fork::PiExtension>,
+    clipboard: mpsc::SyncSender<ClipRequest>,
     async_tx: mpsc::Sender<AsyncResult>,
     async_rx: mpsc::Receiver<AsyncResult>,
     proxy: EventLoopProxy<UserEvent>,
@@ -272,6 +277,7 @@ impl CockpitApp {
             telemetry,
             telemetry_snap: TelemetrySnapshot::default(),
             brain,
+            clipboard: clipboard::worker(async_tx.clone(), wake_cb.clone()),
             async_tx,
             async_rx,
             proxy,
@@ -336,43 +342,6 @@ fn looks_like_spawn_hint(s: &str) -> bool {
         .iter()
         .any(|v| low.contains(v));
     has_agent || has_launch
-}
-
-fn clipboard_copy(text: String) {
-    std::thread::spawn(move || {
-        for (bin, args) in [
-            ("wl-copy", &["--type", "text/plain;charset=utf-8"][..]),
-            ("xsel", &["--clipboard", "--input"][..]),
-        ] {
-            if bin == "wl-copy" && std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("WAYLAND_SOCKET").is_none() { continue; }
-            if let Ok(mut child) = Command::new(bin)
-                .args(args)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-            {
-                if let Some(mut stdin) = child.stdin.take() {
-                    let _ = stdin.write_all(text.as_bytes());
-                }
-                if child.wait().is_ok_and(|status| status.success()) { return; }
-            }
-        }
-    });
-}
-
-fn clipboard_paste() -> Option<String> {
-    for (bin, args) in [
-        ("wl-paste", &["--no-newline"][..]),
-        ("xsel", &["--clipboard", "--output"][..]),
-    ] {
-        if let Ok(out) = Command::new(bin).args(args).output() {
-            if out.status.success() {
-                return Some(String::from_utf8_lossy(&out.stdout).into_owned());
-            }
-        }
-    }
-    None
 }
 
 fn read_dir_preview(dir: &Path) -> Vec<String> {

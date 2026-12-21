@@ -54,24 +54,57 @@ impl CockpitApp {
         lines.join("\n").trim_end_matches('\n').to_string()
     }
 
+    fn selected_text(&self) -> Option<String> {
+        let sel = self.ui.selection.filter(|s| !s.is_empty())?;
+        let text = self.extract_selected_text(sel);
+        (!text.is_empty()).then_some(text)
+    }
+
+    fn request_clip(&mut self, request: ClipRequest) {
+        if self.clipboard.try_send(request).is_err() {
+            self.show_toast("剪贴板忙，请稍后重试", 0xD29922);
+        }
+    }
+
+    pub(in crate::ui::controller) fn copy_text(&mut self, text: String) {
+        self.request_clip(ClipRequest::Copy(ClipSelection::Clipboard, text));
+    }
+
     pub(in crate::ui::controller) fn copy_selection(&mut self) -> bool {
-        let Some(sel) = self.ui.selection else { return false };
-        if sel.is_empty() {
-            return false;
-        }
-        let txt = self.extract_selected_text(sel);
-        if txt.is_empty() {
-            return false;
-        }
-        let char_cnt = txt.chars().count();
-        clipboard_copy(txt);
-        self.show_toast(&format!("已复制 {char_cnt} 个字符到剪贴板"), 0x58A6FF);
+        let Some(txt) = self.selected_text() else { return false };
+        self.copy_text(txt);
         true
     }
 
+    pub(in crate::ui::controller) fn finish_selection(&mut self) {
+        let Some(id) = self.selecting_pane.take() else { return };
+        if self.ui.selection.is_some_and(|s| s.pane == id) {
+            if let Some(text) = self.selected_text() {
+                let _ = self.clipboard.try_send(ClipRequest::Copy(ClipSelection::Primary, text));
+            }
+        }
+    }
+
+    pub(in crate::ui::controller) fn paste_primary(&mut self) {
+        if self.surface() != Surface::Workspace || self.ui.menu_help.is_some() || self.manual_close_pending()
+            || self.drag.is_some() || self.reorder.is_some() || self.float_drag.is_some() || self.selecting_pane.is_some() {
+            return;
+        }
+        let Some(hit) = self.hits.iter().rev().find(|h| crate::ui::cockpit::point_in_rect(self.ui.hover_pos, h.rect)) else { return };
+        let HitTarget::PaneBody(id) = hit.target else { return };
+        if !self.layout.contains(id) || !self.panes.contains_key(&id) { return; }
+        self.choose_pane(id);
+        self.request_clip(ClipRequest::Paste(ClipSelection::Primary, FocusTarget::PaneTerminal(id)));
+    }
+
     pub(in crate::ui::controller) fn paste_from_clipboard(&mut self) {
-        let Some(txt) = clipboard_paste() else {
-            self.show_toast("剪贴板为空或无可用 wl-paste/xsel", 0xD29922);
+        self.request_clip(ClipRequest::Paste(ClipSelection::Clipboard, self.ui.focus_target));
+    }
+
+    pub(in crate::ui::controller) fn apply_paste(&mut self, target: FocusTarget, text: Option<String>) {
+        if self.input_target() != Some((Surface::Workspace, target)) { return; }
+        let Some(txt) = text else {
+            self.show_toast("无法读取剪贴板，请检查 wl-clipboard、xclip 或 xsel", 0xD29922);
             return;
         };
         if txt.is_empty() {
@@ -88,6 +121,7 @@ impl CockpitApp {
             FocusTarget::PaneTerminal(pid) => {
                 if let Some(rt) = self.panes.get_mut(&pid) {
                     rt.vt.scroll_to_bottom();
+                    let txt = txt.replace('\x1b', "").replace("\r\n", "\n").replace('\r', "\n");
                     if txt.contains('\n') {
                         let mut payload = b"\x1b[200~".to_vec();
                         payload.extend_from_slice(txt.as_bytes());

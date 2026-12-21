@@ -31,7 +31,7 @@ const COMMANDS: &[(&str, &str, &str, Command)] = &[
     ("查找面板", "Alt+P", "pane picker", Picker),
     ("浏览文件", "Alt+E", "explorer files 目录", Files),
     ("Git 改动", "Alt+G", "diff", Git),
-    ("运行与任务", "Alt+R", "run launch task", Run),
+    ("运行与任务", "Alt+R", "run task tasks.json", Run),
     ("远程主机", "Alt+O", "ssh remote", Hosts),
     ("通知中心", "Alt+N", "notices", Notices),
     ("放大或还原", "Alt+Z", "zoom 最大化", Zoom),

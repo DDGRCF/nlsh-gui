@@ -252,8 +252,8 @@ pub fn render(
                 [0.; 4],
             );
         }
-        let (title, kind, tag, color) = if sharing {
-            (r.targets[i].1.as_str(), "Agent", "", ACCENT_NL)
+        let (title, tag, color) = if sharing {
+            (r.targets[i].1.as_str(), "", ACCENT_NL)
         } else {
             let entry = &r.catalog.entries[i];
             let (tag, color) = match r.job(i).and_then(|id| r.jobs.get(&id)) {
@@ -263,31 +263,19 @@ pub fn render(
                 None if entry.default => ("默认构建", TEXT_SECONDARY),
                 _ => ("", TEXT_MUTED),
             };
-            (entry.name.as_str(), entry.kind, tag, color)
+            (entry.name.as_str(), tag, color)
         };
         layer.push_text(
             atlas,
-            kind,
-            x + 21.,
-            top + 9.,
-            11.,
-            TEXT_SECONDARY,
-            1.,
-            false,
-            false,
-            None,
-        );
-        layer.push_text(
-            atlas,
             title,
-            x + 72.,
+            x + 21.,
             top + 8.,
             12.5,
             TEXT_PRIMARY,
             1.,
             false,
             active,
-            Some(w - 190.),
+            Some(w - 139.),
         );
         let tw = atlas.measure_text_width(tag, 11., false);
         layer.push_text(
@@ -479,22 +467,19 @@ pub fn render(
         "运行"
     };
     let mut actions = vec![(primary, Start, ACCENT_SPAWN)];
-    if !sharing {
-        actions.push(("编辑", Edit, TEXT_SECONDARY));
-        if !confirm && job.is_some() {
-            actions.push(("交给 Agent", Share, TEXT_SECONDARY));
-            if running {
-                actions.push((
-                    if job.unwrap().stopping {
-                        "强停"
-                    } else {
-                        "停止"
-                    },
-                    Stop,
-                    STATUS_RED,
-                ));
-                actions.push(("重启", Restart, TEXT_SECONDARY));
-            }
+    if !sharing && !confirm && job.is_some() {
+        actions.push(("交给 Agent", Share, TEXT_SECONDARY));
+        if running {
+            actions.push((
+                if job.unwrap().stopping {
+                    "强停"
+                } else {
+                    "停止"
+                },
+                Stop,
+                STATUS_RED,
+            ));
+            actions.push(("重启", Restart, TEXT_SECONDARY));
         }
     }
     let mut edge = x + w - 14.;
@@ -645,7 +630,6 @@ mod tests {
         ui.runs
             .catalog
             .add(
-                "tasks.json",
                 &serde_json::json!({"tasks":[{"label":"Build"}]}),
             )
             .unwrap();

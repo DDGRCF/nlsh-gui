@@ -38,7 +38,6 @@ pub enum Action {
     Select(usize),
     Restart,
     Stop,
-    Edit,
     Share,
     Cancel,
     Inside,
@@ -53,7 +52,6 @@ pub struct State {
     pub jobs: HashMap<PaneId, Job>,
     pub recent: Vec<Choice>,
     trusted: Vec<(Choice, String)>,
-    editors: HashMap<PaneId, PathBuf>,
     confirm: Option<(Choice, String)>,
     pub open: bool,
     pub docked: bool,
@@ -111,7 +109,6 @@ impl State {
                     p.root == self.catalog.root && p.project == self.project && p.key == e.key()
                 })
             })
-            .or_else(|| entries.iter().position(|e| e.kind == "启动"))
             .or_else(|| entries.iter().position(|e| e.default))
             .unwrap_or(0)
     }
@@ -196,7 +193,6 @@ impl CockpitApp {
                 "j" => Move(1),
                 "k" => Move(-1),
                 "x" => Stop,
-                "e" => Edit,
                 "r" => Restart,
                 "a" => Share,
                 _ => return,
@@ -256,7 +252,7 @@ impl CockpitApp {
         }
         ensure!(
             !r.catalog.entries.is_empty(),
-            "当前目录没有可用的 VS Code 配置"
+            "当前目录没有可用的 VS Code 任务"
         );
         r.message.clear();
         if let Move(d) = a {
@@ -294,8 +290,6 @@ impl CockpitApp {
         }
         let i = if r.open { r.cursor } else { r.preferred() };
         let choice = r.choice(i);
-        let entry = &r.catalog.entries[i];
-        let root = choice.root.clone();
         let existing = r.job(i);
         if !r.targets.is_empty() {
             if !matches!(a, Start) {
@@ -322,11 +316,11 @@ impl CockpitApp {
             self.show_toast("日志路径已填入 Agent，请检查后回车", ACCENT_PRIMARY);
             return Ok(());
         }
-        if r.confirm.is_some() && !matches!(a, Start | Edit) {
+        if r.confirm.is_some() && !matches!(a, Start) {
             return Ok(());
         }
         if matches!(a, Share) {
-            ensure!(existing.is_some(), "请先运行配置");
+            ensure!(existing.is_some(), "请先运行任务");
             r.targets = ids
                 .into_iter()
                 .filter_map(|id| {
@@ -351,52 +345,6 @@ impl CockpitApp {
                 "当前工程没有 Agent，请先按 Alt+A 新建"
             );
             r.agent = 0;
-            return Ok(());
-        }
-        if matches!(a, Edit) {
-            let path = root.join(".vscode").join(entry.file());
-            if let Some(id) = ids
-                .iter()
-                .find(|id| r.editors.get(id) == Some(&path))
-                .copied()
-            {
-                r.dismiss();
-                self.choose_pane(id);
-                return Ok(());
-            }
-            let mut tree = self.layout.clone();
-            ensure!(tree.pane_count() < 32, "工程面板已满");
-            let id = tree.apply_spawn(SpawnLayout::Split, None, None, None);
-            let args = [
-                "nvim",
-                "-u",
-                "NONE",
-                "-i",
-                "NONE",
-                "-n",
-                "-c",
-                concat!(
-                    "lua ",
-                    include_str!(concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/../../integrations/neovim/run_editor.lua"
-                    ))
-                ),
-                "--",
-                path.to_str().context("路径编码不支持")?,
-            ]
-            .map(String::from);
-            self.init_with_agent(id, AgentKind::Shell, &root, "", &args, vec![])
-                .context("请安装 Neovim 编辑配置")?;
-            self.ui.runs.editors.insert(id, path.clone());
-            tree.zoomed = Some(id);
-            self.registry.get_mut(id).unwrap().manual_title =
-                Some(path.file_name().unwrap().to_string_lossy().into_owned());
-            tree.commit_layout(&self.layout, "编辑运行配置");
-            self.layout = tree;
-            self.ui.runs.dismiss();
-            self.activate_terminal();
-            self.hits.clear();
             return Ok(());
         }
         if matches!(a, Stop) {
@@ -526,7 +474,6 @@ impl CockpitApp {
         Ok(())
     }
     pub(super) fn remove_run(&mut self, id: PaneId) {
-        self.ui.runs.editors.remove(&id);
         if self.ui.runs.jobs.contains_key(&id) {
             let _ = self.stop_run(id, None);
             self.ui.runs.jobs.remove(&id);
@@ -571,7 +518,7 @@ mod tests {
         let mut r = State::default();
         let mut catalog = Catalog::default();
         catalog.root = "/tmp/one".into();
-        catalog.add("tasks.json",&serde_json::json!({"tasks":[{"label":"lint"},{"label":"build","group":{"kind":"build","isDefault":true}}]})).unwrap();
+        catalog.add(&serde_json::json!({"tasks":[{"label":"lint"},{"label":"build","group":{"kind":"build","isDefault":true}}]})).unwrap();
         r.sync("".into(), catalog.clone(), "A");
         assert_eq!(r.preferred(), 1);
         r.cursor = 0;

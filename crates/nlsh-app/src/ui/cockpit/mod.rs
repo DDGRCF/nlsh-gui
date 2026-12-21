@@ -213,14 +213,30 @@ pub struct UiState {
 }
 
 impl UiState {
-    pub(super) fn explorer_overlay(&self) -> bool {
-        self.explorer.active && (!self.sidebar_expanded || self.width < 640.0)
+    pub(super) fn sidebar_target(&self) -> f32 {
+        if self.explorer.active || (self.sidebar_expanded && self.width >= 640.) {
+            self.sidebar_limit()
+        } else {
+            SIDEBAR_SQUASHED_W
+        }
+    }
+
+    // Keep space for at least 160 px of workspace, including during a resize.
+    fn sidebar_limit(&self) -> f32 {
+        (self.width.max(360.) - 160. - 2. * PANE_GAP).min(SIDEBAR_EXPANDED_W)
+    }
+
+    pub(super) fn sidebar_width(&self) -> f32 {
+        if self.sidebar_width_anim > 0. {
+            self.sidebar_width_anim.clamp(SIDEBAR_SQUASHED_W, self.sidebar_limit())
+        } else {
+            self.sidebar_target()
+        }
     }
 
     pub(super) fn sync_sidebar_width(&mut self) {
-        let expanded = self.sidebar_expanded && self.width >= 640.0;
-        self.motion.was_sidebar_expanded = expanded;
-        self.sidebar_width_anim = if expanded { SIDEBAR_EXPANDED_W } else { SIDEBAR_SQUASHED_W };
+        self.sidebar_width_anim = self.sidebar_target();
+        self.motion.was_sidebar_expanded = self.sidebar_width_anim > SIDEBAR_SQUASHED_W;
     }
 
     pub(crate) fn run_height(&self)->f32 {
@@ -470,17 +486,8 @@ pub fn render_cockpit(
     bars::render_top_bar(&mut draw, atlas, layout, &snap, registry, ui, w, &mut hits);
 
     // 2. 左侧上下文侧边栏 (Squash / Expand 平滑动画宽度)
-    let effective_expanded = ui.sidebar_expanded && w >= 640.0;
-    let target_sidebar_w = if effective_expanded {
-        SIDEBAR_EXPANDED_W
-    } else {
-        SIDEBAR_SQUASHED_W
-    };
-    let sidebar_w = if ui.sidebar_width_anim > 0.0 && w >= 640.0 {
-        ui.sidebar_width_anim.clamp(SIDEBAR_SQUASHED_W, SIDEBAR_EXPANDED_W)
-    } else {
-        target_sidebar_w
-    };
+    let target_sidebar_w = ui.sidebar_target();
+    let sidebar_w = ui.sidebar_width();
     let draw_expanded = sidebar_w >= (SIDEBAR_SQUASHED_W + SIDEBAR_EXPANDED_W) * 0.45;
     let ws = compute_workspace_rect(w, h, sidebar_w, dock_h+ui.run_height());
     let [ws_x, ws_y, ws_w, ws_h] = ws;
@@ -1087,16 +1094,7 @@ pub fn render_cockpit(
         &mut hits,
     );
 
-    if ui.explorer_overlay() {
-        // 临时浏览目录时不改变用户的常驻侧栏偏好或底层 PTY 网格。
-        hits.clear();
-        let layer = draw.add_layer(None);
-        layer.push_rect(0., 0., w, h, rgba_hex(0, 0.38));
-        let mut overlay = sb_rect;
-        overlay[2] = SIDEBAR_EXPANDED_W;
-        render_sidebar(&mut draw, atlas, layout.focused, focused_rec, telemetry, ui,
-            overlay, true, now_ms, &mut hits);
-    } else if ui.projects.selected.is_some() || ui.projects.editor.is_some() {
+    if ui.projects.selected.is_some() || ui.projects.editor.is_some() {
         hits.clear();
         super::project_ui::render(&mut draw, atlas, ui, &mut hits, &mut ime_cursor_rect);
     } else if let Some(p) = &ui.git_picker {

@@ -29,7 +29,7 @@ NLSH_VERSION=v0.1.1 nlsh-gui-update
 ```bash
 make package       # 只构建、检查、打包
 make verify        # 另测安装脚本和四个系统版本的容器
-make desktop-test  # 图形桌面，需 Python msgpack 和 Neovim
+make desktop-test  # 图形桌面，需 Python 3
 ```
 
 容器测试会核对系统版本，调用随包安装脚本，从安装目录外运行无模型冒烟测试和远程会话列表命令。默认镜像需联网安装缺失的依赖。离线验收可指定预装 Bash、tar、gzip、flock、awk、sha256sum、libgomp、libstdc++ 和字体的镜像。容器不覆盖桌面 GPU、输入法或桌面通知。

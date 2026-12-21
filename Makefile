@@ -27,9 +27,8 @@ check: test build ## 检查脚本、桌面入口并执行无模型冒烟测试
 run: build ## 启动独立开发窗口，关闭后结束
 	$(GUI) --no-persist
 
-desktop-test: build ## 验证 Agent 接口和 Neovim 编辑器，需要图形桌面
+desktop-test: build ## 验证 Agent 接口，需要图形桌面
 	python3 -B tests/test-agent.py
-	python3 -B tests/test-run-editor.py
 
 package: ## 构建并打包到 dist，不上传
 	./scripts/release.sh package

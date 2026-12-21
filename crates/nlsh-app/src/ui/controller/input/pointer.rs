@@ -120,9 +120,7 @@ impl CockpitApp {
         }
         if self.ui.explorer.active && !matches!(&hit, Some(HitTarget::SidebarDirOpen(_)
             | HitTarget::SidebarFileSelect(_) | HitTarget::SidebarRefresh | HitTarget::SidebarArea)) {
-            let overlay = self.ui.explorer_overlay();
             self.ui.explorer.close();
-            if overlay { return; }
         }
         let Some(target) = hit else {
             self.ui.agent_menu_open = false;

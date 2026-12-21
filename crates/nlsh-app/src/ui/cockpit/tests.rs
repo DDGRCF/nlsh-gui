@@ -330,11 +330,19 @@ fn render_cockpit_sidebar_squash_expand_and_agent_push_down() {
     ui.sync_sidebar_width();
     assert_eq!(ui.sidebar_width_anim, SIDEBAR_SQUASHED_W);
     ui.explorer.open(&ui.shell_sidebar, 0);
-    let overlay = render_cockpit(&mut atlas, &layout, &registry, &HashMap::new(), &telemetry, &ui, 1000);
-    assert_eq!(overlay.pane_grid_sizes, squashed.pane_grid_sizes);
-    assert!(overlay.hits.iter().any(|h| matches!(h.target, HitTarget::SidebarDirOpen(_) | HitTarget::SidebarFileSelect(_))));
-    assert!(!overlay.hits.iter().any(|h| matches!(h.target, HitTarget::PaneBody(_))));
+    for width in [1280., 540., 360.] {
+        ui.width = width;
+        let transition = render_cockpit(&mut atlas, &layout, &registry, &HashMap::new(), &telemetry, &ui, 1000);
+        ui.sync_sidebar_width();
+        let open = render_cockpit(&mut atlas, &layout, &registry, &HashMap::new(), &telemetry, &ui, 1000);
+        assert_eq!(transition.pane_grid_sizes, open.pane_grid_sizes);
+        assert!(open.hits.iter().any(|h| matches!(h.target, HitTarget::SidebarDirOpen(_) | HitTarget::SidebarFileSelect(_))));
+        let edge = PANE_GAP + ui.sidebar_width();
+        assert!(open.hits.iter().any(|h| matches!(h.target, HitTarget::PaneBody(_))));
+        assert!(open.pane_body_rects.iter().all(|(_, rect, _, _)| rect[0] >= edge + PANE_GAP));
+    }
     ui.explorer.close();
+    assert_eq!(ui.sidebar_target(), SIDEBAR_SQUASHED_W);
     assert!(!ui.sidebar_expanded);
 }
 

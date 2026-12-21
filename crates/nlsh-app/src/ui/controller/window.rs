@@ -8,11 +8,7 @@ impl CockpitApp {
             .map(|r| r.agent)
             .unwrap_or(AgentKind::Shell);
         let target_q = if agent.is_agent() { 1.0 } else { 0.0 };
-        let target_w = if self.ui.sidebar_expanded && self.ui.width >= 640.0 {
-            SIDEBAR_EXPANDED_W
-        } else {
-            SIDEBAR_SQUASHED_W
-        };
+        let target_w = self.ui.sidebar_target();
         (target_q - self.ui.sidebar_quota_progress).abs() >= 0.004
             || (target_w - self.ui.sidebar_width_anim).abs() >= 0.5
     }
@@ -46,11 +42,7 @@ impl CockpitApp {
             self.ui.sidebar_quota_progress += (target_q - self.ui.sidebar_quota_progress) * k_q;
         }
 
-        let target_w = if self.ui.sidebar_expanded && self.ui.width >= 640.0 {
-            SIDEBAR_EXPANDED_W
-        } else {
-            SIDEBAR_SQUASHED_W
-        };
+        let target_w = self.ui.sidebar_target();
         if self.ui.sidebar_width_anim <= 0.0 {
             self.ui.sidebar_width_anim = target_w;
         } else {
@@ -64,7 +56,7 @@ impl CockpitApp {
 
         let win_w = self.ui.width.max(360.0);
         let win_h = self.ui.height.max(260.0);
-        let effective_expanded = self.ui.sidebar_expanded && win_w >= 640.0;
+        let effective_expanded = target_w > SIDEBAR_SQUASHED_W;
         let quota_agent = if agent.is_agent() {
             Some(agent)
         } else if self.ui.sidebar_quota_progress > 0.01 {
@@ -107,13 +99,7 @@ impl CockpitApp {
         let is_tui_sleep = matches!(self.ui.focus_target, FocusTarget::PaneTerminal(_))
             && (self.ui.locked_panes.contains(&self.layout.focused) || focused_rec.is_some_and(|r| r.is_busy_interactive()));
         let dock_h = self.ui.dock_height(is_tui_sleep)+self.ui.run_height();
-        let sidebar_w = if self.ui.sidebar_width_anim > 0.0 && win_w >= 640.0 {
-            self.ui
-                .sidebar_width_anim
-                .clamp(SIDEBAR_SQUASHED_W, SIDEBAR_EXPANDED_W)
-        } else {
-            target_w
-        };
+        let sidebar_w = self.ui.sidebar_width();
         let ws = compute_workspace_rect(win_w, win_h, sidebar_w, dock_h);
         // Use the final sidebar width and ignore transient banners. Keep at least
         // 26 columns and six rows after the header, padding and pane gaps.

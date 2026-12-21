@@ -480,38 +480,26 @@ fn render_squashed_sidebar(
             None,
         );
     } else {
-        if !super::cockpit::draw_agent_mark(layer,atlas,agent,ui.ascii_icons,[sb_x+sb_w*0.5-8.,cur_y+9.],16.,1.) {
-        let sym = agent.symbol(ui.ascii_icons);
-        let sw = atlas.measure_text_width_bold(sym, 12.5, false, true);
-        layer.push_text(
-            atlas,
-            sym,
-            sb_x + (sb_w - sw) * 0.5,
-            cur_y,
-            12.5,
-            agent_color(agent),
-            1.0,
-            false,
-            true,
-            None,
-        );
+        let center = sb_x + sb_w * 0.5;
+        if !super::cockpit::draw_agent_mark(
+            layer, atlas, agent, ui.ascii_icons, [center - 8.0, cur_y + 9.0], 16.0, 1.0,
+        ) {
+            let sym = agent.symbol(ui.ascii_icons);
+            let sw = atlas.measure_text_width_bold(sym, 12.5, false, true);
+            layer.push_text(
+                atlas,
+                sym,
+                center - sw * 0.5,
+                text_y_centered(cur_y, 18.0, 12.5),
+                12.5,
+                agent_color(agent),
+                1.0,
+                false,
+                true,
+                None,
+            );
         }
-        cur_y += 20.0;
-        let badge = agent.short_badge();
-        let bw = atlas.measure_text_width_bold(badge, 10.0, false, true);
-        layer.push_text(
-            atlas,
-            badge,
-            sb_x + (sb_w - bw) * 0.5,
-            cur_y,
-            10.0,
-            TEXT_SECONDARY,
-            1.0,
-            false,
-            true,
-            None,
-        );
-        cur_y += 18.0;
+        cur_y += 24.0;
         let pct = telemetry
             .quotas
             .get(&agent)

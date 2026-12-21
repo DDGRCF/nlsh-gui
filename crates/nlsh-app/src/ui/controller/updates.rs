@@ -182,6 +182,9 @@ impl CockpitApp {
                     self.last_sidebar_refresh=Instant::now()-Duration::from_secs(3);
                     self.refresh_sidebar_if_needed(true);
                 }
+                AsyncResult::Copied(true) => self.show_toast("已复制到剪贴板", 0x58A6FF),
+                AsyncResult::Copied(false) => self.show_toast("复制失败，请检查 wl-clipboard、xclip 或 xsel", 0xD29922),
+                AsyncResult::Paste(target, text) => self.apply_paste(target, text),
                 AsyncResult::OpenError(error) => self.show_toast(&error, 0xDB6D28),
                 AsyncResult::Sessions(id,names)=>{
                     if let Some(p)=self.ui.palette.as_mut().filter(|p|p.id==id){p.sessions(names);}

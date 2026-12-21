@@ -4,7 +4,7 @@
 
 ## 改动入口
 
-先看 [README 目录结构](README.md#目录结构) 和[功能索引](README.md#改功能从哪里开始)。UI 代码位于 `crates/nlsh-app/src/ui/`。控制器按 agents、commands、input、runner、workspace 分组。绘制代码放 cockpit，文件浏览放 sidebar，动作检查放 panel_plan。Pi 与 Neovim 的集成资源统一放 `integrations/`，修改后要重新编译。
+先看 [README 目录结构](README.md#目录结构) 和[功能索引](README.md#改功能从哪里开始)。UI 代码位于 `crates/nlsh-app/src/ui/`。控制器按 agents、commands、input、runner、workspace 分组。绘制代码放 cockpit，文件浏览放 sidebar，动作检查放 panel_plan。Pi 的集成资源统一放 `integrations/`，修改后要重新编译。
 
 ## 开发与验证
 
@@ -17,7 +17,7 @@
 
 ```bash
 make check
-make desktop-test  # 涉及图形界面时，需要图形会话、Neovim 和 Python msgpack
+make desktop-test  # 涉及图形界面时，需要图形会话和 Python 3
 ```
 
 ## 数据与发布

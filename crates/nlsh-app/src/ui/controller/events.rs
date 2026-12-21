@@ -182,7 +182,10 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
-                if button == MouseButton::Left {
+                if button == MouseButton::Middle && state == ElementState::Pressed {
+                    self.paste_primary();
+                    if let Some(w) = &self.window { w.request_redraw(); }
+                } else if button == MouseButton::Left {
                     if state == ElementState::Pressed {
                         if let Some(pos) = self.ui.hover_pos {
                             if self.window_click(event_loop,pos){return;}
@@ -200,7 +203,7 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                             }
                         }
                         self.finish_resize(false);
-                        self.selecting_pane = None;
+                        self.finish_selection();
                         if let Some(pos) = self.ui.hover_pos {
                             self.update_hover_cursor(pos);
                         }

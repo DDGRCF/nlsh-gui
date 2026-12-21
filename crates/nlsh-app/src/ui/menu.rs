@@ -84,8 +84,8 @@ impl Menu {
             return keys;
         }
         match ui.runs.selected_job() {
-            None => &keys[..2],
-            Some(job) if job.code.is_some() => &keys[..3],
+            None => &keys[..1],
+            Some(job) if job.code.is_some() => &keys[..2],
             Some(_) => keys,
         }
     }
@@ -214,13 +214,11 @@ impl Menu {
             Diff => &[("PgUp / PgDn", "翻页"), ("Enter", "返回列表")],
             Run => &[
                 ("b", "切换底部停靠"),
-                ("e", "编辑配置"),
                 ("a", "分享日志路径"),
                 ("x", "停止，再按强停"),
                 ("r", "重启运行中的任务"),
             ],
-            Trust => &[("e", "编辑配置")],
-            Share => &[],
+            Trust | Share => &[],
             Edit => &[("Ctrl+A", "全选"), ("Ctrl+V", "粘贴")],
             Handoff => &[
                 ("↑ / ↓", "滚动说明"),
@@ -595,7 +593,8 @@ mod tests {
         assert!(!accepts("x"));
         assert!(Notices.more(&ui).is_empty());
         assert!(Share.more(&ui).is_empty());
-        assert_eq!(Run.actions(&ui, &layout), &[("b","切换底部停靠"),("e", "编辑配置")]);
+        assert_eq!(Run.actions(&ui, &layout), &[("b", "切换底部停靠")]);
+        assert!(Trust.more(&ui).is_empty());
         ui.git_picker = Some(Default::default());
         assert!(Git.more(&ui).is_empty());
         assert!(!Git.help_key(&ui, &Key::Named(NamedKey::F1), ModifiersState::empty()));
