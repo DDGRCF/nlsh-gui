@@ -183,13 +183,14 @@ impl CockpitApp {
         state
     }
     fn agent_busy(&self) -> bool {
-        self.ui.inferring
+        self.remote.is_some() || self.ui.inferring
             || self.ui.inline_banner.is_some()
             || !self.dock_queue.is_empty()
             || self.ui.git_busy
             || self.ui.agent_menu_open
             || self.ui.settings.is_some()
-            || self.ui.runs.open
+            || self.ui.palette.is_some()
+            || self.ui.run_focused()
             || self.ui.projects.editor.is_some()
             || self.ui.projects.selected.is_some()
             || self.reorder.is_some()
@@ -265,6 +266,9 @@ impl CockpitApp {
         }
     }
     pub(in crate::ui::controller) fn agent_response(&mut self, raw: &[u8], sent: Instant) -> Value {
+        if let Some(r)=&self.remote {
+            return json!({"ok":false,"code":"remote_active","host":r.host,"session":r.name,"connected":r.ready});
+        }
         let req: Request = match serde_json::from_slice(raw) {
             Ok(r) => r,
             Err(e) => return json!({"ok":false,"code":"invalid_request","error":e.to_string()}),

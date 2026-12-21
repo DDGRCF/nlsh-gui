@@ -20,6 +20,7 @@ check: test build ## 检查脚本、桌面入口并执行无模型冒烟测试
 	@for f in scripts/*.sh scripts/model/*.sh tests/*.sh; do bash -n "$$f" || exit 1; done
 	@if command -v desktop-file-validate >/dev/null; then desktop-file-validate packaging/*.desktop; fi
 	@if command -v node >/dev/null; then for f in integrations/pi/*.mjs; do node --check "$$f" || exit 1; done; fi
+	python3 -B tests/test-headless.py
 	$(GUI) --no-model --smoke-test
 	git diff --check HEAD
 

@@ -9,6 +9,8 @@ struct View {
     recent_runs: Vec<runner::Choice>,
     launches: launcher::LaunchHistory,
     sidebar_collapsed: bool,
+    hide_dotfiles: bool,
+    run_docked: bool,
     notifications_muted: bool,
     normal_size: Option<[u32; 2]>,
     maximized: bool,
@@ -112,6 +114,8 @@ impl CockpitApp {
         (self.projects.cold, self.memory.projects_path) = load(root.join("projects").join(&file));
         (self.memory.view, self.memory.view_path) = load(root.join("views").join(file));
         self.launches = self.memory.view.launches.clone();
+        self.ui.explorer.hide_dotfiles=self.memory.view.hide_dotfiles;
+        self.ui.runs.docked=self.memory.view.run_docked;
         self.ui.runs.recent = self.memory.view.recent_runs.clone();
         self.ui.sidebar_expanded = !self.memory.view.sidebar_collapsed;
         self.ui.notices.muted = self.memory.view.notifications_muted;
@@ -146,6 +150,8 @@ impl CockpitApp {
         }
         let mut view = memory.view.clone();
         view.launches.clone_from(&self.launches);
+        view.hide_dotfiles=self.ui.explorer.hide_dotfiles;
+        view.run_docked=self.ui.runs.docked;
         view.recent_runs.clone_from(&self.ui.runs.recent);
         view.sidebar_collapsed = !self.ui.sidebar_expanded;
         view.notifications_muted = self.ui.notices.muted;

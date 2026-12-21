@@ -28,7 +28,7 @@ use Menu::*;
 
 impl Menu {
     pub fn current(ui: &UiState) -> Option<Self> {
-        if ui.runs.open {
+        if ui.run_focused() {
             return Some(ui.runs.menu().0);
         }
         if ui.settings.is_some() {
@@ -84,8 +84,8 @@ impl Menu {
             return keys;
         }
         match ui.runs.selected_job() {
-            None => &keys[..1],
-            Some(job) if job.code.is_some() => &keys[..2],
+            None => &keys[..2],
+            Some(job) if job.code.is_some() => &keys[..3],
             Some(_) => keys,
         }
     }
@@ -114,6 +114,7 @@ impl Menu {
                                 .as_ref()
                                 .is_some_and(|e| e.row == 5 && !e.model_locked))
                 }
+                Key::Character(c) if c == "f" => self == Files,
                 Key::Character(c) if c == "a" => matches!(self, Edit | Handoff | Files | Search),
                 Key::Character(c) if c == "n" || c == "p" => self == Search,
                 Key::Named(NamedKey::Enter) => self == Files && ui.model_available,
@@ -212,6 +213,7 @@ impl Menu {
             ],
             Diff => &[("PgUp / PgDn", "翻页"), ("Enter", "返回列表")],
             Run => &[
+                ("b", "切换底部停靠"),
                 ("e", "编辑配置"),
                 ("a", "分享日志路径"),
                 ("x", "停止，再按强停"),
@@ -237,6 +239,8 @@ impl Menu {
                     ("d", "移到回收站"),
                     ("i", "详细信息"),
                     ("/", "搜索"),
+                    ("Ctrl+F","工程文件搜索"),
+                    (".", "显示或隐藏点文件"),
                     ("y", "复制路径"),
                     ("Ctrl+Enter", "插入路径"),
                 ];
@@ -591,7 +595,7 @@ mod tests {
         assert!(!accepts("x"));
         assert!(Notices.more(&ui).is_empty());
         assert!(Share.more(&ui).is_empty());
-        assert_eq!(Run.actions(&ui, &layout), &[("e", "编辑配置")]);
+        assert_eq!(Run.actions(&ui, &layout), &[("b","切换底部停靠"),("e", "编辑配置")]);
         ui.git_picker = Some(Default::default());
         assert!(Git.more(&ui).is_empty());
         assert!(!Git.help_key(&ui, &Key::Named(NamedKey::F1), ModifiersState::empty()));

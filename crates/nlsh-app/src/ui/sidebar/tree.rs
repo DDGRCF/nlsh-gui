@@ -23,6 +23,7 @@ pub struct DiskSpaceInfo {
 
 #[derive(Debug, Clone, Default)]
 pub struct ShellSidebarData {
+    pub hide_dotfiles: bool,
     pub expanded: std::collections::HashSet<PathBuf>,
     pub git: Option<git::Status>,
     pub cwd: String,
@@ -54,24 +55,24 @@ impl ShellSidebarData {
 }
 
 pub fn collect_shell_sidebar_data(cwd: &Path) -> ShellSidebarData {
-    collect_tree(cwd, Default::default())
+    collect_tree(cwd, Default::default(), false)
 }
 
 // The worker enumerates only explicitly expanded branches. Bound the total
 // number of indexed entries, including siblings awaiting insertion.
-pub fn collect_tree(cwd:&Path,expanded:std::collections::HashSet<PathBuf>)->ShellSidebarData {
+pub fn collect_tree(cwd:&Path,expanded:std::collections::HashSet<PathBuf>,hide_dotfiles:bool)->ShellSidebarData {
     let mut data = ShellSidebarData {
         git: git::status(cwd),
         cwd: cwd.to_string_lossy().into_owned(),
-        expanded,
+        expanded,hide_dotfiles,
         ..Default::default()
     };
-    let mut pending=children(cwd,data.git.as_ref(),MAX_DIR_INDEX);
+    let mut pending=children(cwd,data.git.as_ref(),hide_dotfiles,MAX_DIR_INDEX);
     pending.reverse();
     while let Some(row)=pending.pop(){
         let budget=MAX_DIR_INDEX-data.entries.len()-pending.len()-1;
         if budget>0 && row.is_dir && data.expanded.contains(&row.full_path) {
-            pending.extend(children(&row.full_path,data.git.as_ref(),budget).into_iter().rev());
+            pending.extend(children(&row.full_path,data.git.as_ref(),hide_dotfiles,budget).into_iter().rev());
         }
         data.entries.push(row);
     }
@@ -82,10 +83,10 @@ pub fn collect_tree(cwd:&Path,expanded:std::collections::HashSet<PathBuf>)->Shel
     data
 }
 
-fn children(cwd:&Path,git:Option<&git::Status>,limit:usize)->Vec<DirEntryInfo>{
+fn children(cwd:&Path,git:Option<&git::Status>,hide_dotfiles:bool,limit:usize)->Vec<DirEntryInfo>{
     let mut entries = Vec::new();
     if let Ok(rd) = std::fs::read_dir(cwd) {
-        for item in rd.flatten().take(limit) {
+        for item in rd.flatten().filter(|e| !hide_dotfiles || !e.file_name().as_bytes().starts_with(b".")).take(limit) {
             let path = item.path();
             let name = item.file_name().to_string_lossy().into_owned();
             let ft = match item.file_type() {
@@ -111,7 +112,7 @@ fn children(cwd:&Path,git:Option<&git::Status>,limit:usize)->Vec<DirEntryInfo>{
             let present: std::collections::HashSet<_> =
                 entries.iter().map(|e| e.full_path.clone()).collect();
             for (path, mark) in &git.marks {
-                if *mark == 'D' && path.parent()==Some(cwd) && !present.contains(path) {
+                if *mark == 'D' && (!hide_dotfiles || !path.file_name().unwrap_or_default().as_bytes().starts_with(b".")) && path.parent()==Some(cwd) && !present.contains(path) {
                     entries.push(DirEntryInfo {
                         icon:file_icon::classify(&path.to_string_lossy(),false),
                         name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
@@ -160,4 +161,17 @@ fn query_statvfs(path: &Path) -> Option<(u64, u8)> {
         .round()
         .clamp(0.0, 100.0) as u8;
     Some((total, pct))
+}
+
+#[test]
+fn dotfile_filter_applies_to_all_expanded_branches(){
+    let dir=std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let sub=dir.join("src");
+    std::fs::create_dir_all(&sub).unwrap();
+    for name in [".env","src/.ignore","src/ok"]{std::fs::write(dir.join(name),"").unwrap();}
+    let tree=collect_tree(&dir,[sub.clone()].into(),true);
+    assert_eq!(tree.entries.len(),2);
+    assert_eq!(tree.entries[1].name,"ok");
+    assert_eq!(collect_tree(&dir,[sub].into(),false).entries.len(),4);
+    std::fs::remove_dir_all(dir).unwrap();
 }

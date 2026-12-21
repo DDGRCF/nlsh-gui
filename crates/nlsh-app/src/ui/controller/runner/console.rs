@@ -99,7 +99,7 @@ impl CockpitApp {
         &mut self,
         event: &winit::event::KeyEvent,
     ) -> bool {
-        if !self.ui.runs.open || self.ui.menu_help.is_some() {
+        if !self.ui.run_focused() || self.ui.menu_help.is_some() {
             return false;
         }
         let key = &event.logical_key;

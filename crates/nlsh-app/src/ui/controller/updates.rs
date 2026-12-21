@@ -183,6 +183,15 @@ impl CockpitApp {
                     self.refresh_sidebar_if_needed(true);
                 }
                 AsyncResult::OpenError(error) => self.show_toast(&error, 0xDB6D28),
+                AsyncResult::Sessions(id,names)=>{
+                    if let Some(p)=self.ui.palette.as_mut().filter(|p|p.id==id){p.sessions(names);}
+                }
+                AsyncResult::Hosts(id,names)=>{
+                    if let Some(p)=self.ui.palette.as_mut().filter(|p|p.id==id){p.hosts(names);}
+                }
+                AsyncResult::Index(id,paths)=>{
+                    if let Some(p)=self.ui.palette.as_mut().filter(|p|p.id==id) {p.files(paths);}
+                }
                 AsyncResult::Sidebar(data, catalog) => {
                     if data.cwd == self.sidebar_cwd() {
                         self.ui.runs.sync(data.cwd.clone(), catalog, &self.ui.projects.current);

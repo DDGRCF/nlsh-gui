@@ -135,8 +135,10 @@ pub fn render(
         console,
     } = geometry(ui, expanded);
     let layer = draw.add_layer(None);
-    layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.34));
-    layer.push_shadow(x, y, w, h, 13., 20., rgba_hex(0, 0.42));
+    if ui.run_height() == 0. {
+        layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.34));
+        layer.push_shadow(x, y, w, h, 13., 20., rgba_hex(0, 0.42));
+    }
     layer.push_rounded_rect(
         x,
         y,
@@ -151,6 +153,30 @@ pub fn render(
         rect: [x, y, w, h],
         target: HitTarget::Run(Inside),
     });
+    if !sharing && !confirm && (ui.height >= 590. || r.docked) {
+        let rect = [x + w - 111., y + 6., 52., 32.];
+        let color = if point_in_rect(ui.hover_pos, rect) {
+            TEXT_PRIMARY
+        } else {
+            TEXT_SECONDARY
+        };
+        layer.push_text(
+            atlas,
+            if r.docked { "浮窗" } else { "停靠" },
+            rect[0] + 12.,
+            y + 16.,
+            11.5,
+            color,
+            1.,
+            false,
+            false,
+            None,
+        );
+        hits.push(HitRegion {
+            rect,
+            target: HitTarget::Run(Dock),
+        });
+    }
     let heading = if sharing {
         "交给当前工程的 Agent"
     } else if confirm {
@@ -537,6 +563,28 @@ pub(super) fn geometry(ui: &UiState, expanded: bool) -> Geometry {
     } else {
         r.catalog.entries.len()
     };
+    let pinned = ui.run_height();
+    if pinned > 0. {
+        let h = pinned - 2. * PANE_GAP;
+        let w = ui.width - 2. * PANE_GAP;
+        let y = ui.height - pinned + PANE_GAP;
+        let rows = if expanded {
+            n.min(1)
+        } else {
+            n.min(((h - 150.) / 36.).floor() as usize)
+        };
+        let top = y + 42. + 36. * rows as f32 + 36.;
+        let bottom = y + h - crate::ui::menu::FOOTER - if r.message.is_empty() { 54. } else { 80. };
+        return Geometry {
+            x: PANE_GAP,
+            y,
+            w,
+            h,
+            rows,
+            header: 42.,
+            console: [PANE_GAP + 14., top, w - 28., (bottom - top).max(40.)],
+        };
+    }
     let short = expanded && ui.height < 410.;
     let header = if short { 42. } else { 68. };
     let base = header

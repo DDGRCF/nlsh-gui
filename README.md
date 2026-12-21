@@ -21,9 +21,11 @@ nlsh-gui 是为同时使用多个命令行工具的开发者设计的多面板�
 | [▶ 检查改动并运行测试](https://raw.githubusercontent.com/DDGRCF/nlsh-gui/main/docs/media/workflow.mp4) | 在 Git 面板选中改动的文件，查看差异，再从运行中心执行测试。日志显示在弹窗内，收起后保留原布局。 |
 
 <details>
-<summary>查看运行中心和内置终端截图</summary>
+<summary>查看停靠运行中心和命令搜索截图</summary>
 
-![运行中心显示任务输出、退出码和耗时，原来的三面板布局保持不变](docs/media/run.png)
+![运行中心停靠在底部，仍可操作上方三个终端](docs/media/run.png)
+
+![未启用模型时，按 Alt+Space 查找命令与快捷键](docs/media/commands.png)
 
 </details>
 
@@ -34,7 +36,7 @@ nlsh-gui 是为同时使用多个命令行工具的开发者设计的多面板�
 | [![新建面板时选择 Agent 和创建方式](docs/media/launcher.png)](docs/media/launcher.png) | [![Git 面板按文件展示增删行](docs/media/changes.png)](docs/media/changes.png) |
 
 1. **分配工作。** 用 `Alt+A` 在当前工程打开已安装的 Agent。让它修复问题，自己在旁边的 Shell 里继续工作。用 `Alt+P` 找回面板，或用 `Alt+N` 查看通知。
-2. **检查结果。** 用 `Alt+G` 逐个文件查看差异。工程已有兼容的 VS Code `tasks.json` 或 `launch.json` 时，按 `Alt+R` 就能选择任务或启动程序。弹窗里的内置终端显示输出、退出码和耗时，按 `Alt+R` 收起后任务继续运行。支持[前置和后置任务](docs/usage.md#任务与启动配置的依赖)，不提供断点调试。
+2. **检查结果。** 用 `Alt+G` 逐个文件查看差异。工程已有兼容的 VS Code `tasks.json` 或 `launch.json` 时，按 `Alt+R` 就能选择任务或启动程序。内置终端显示输出、退出码和耗时，可按 `b` 停靠到工作区底部，按 `Alt+R` 收起后任务继续运行。支持[前置和后置任务](docs/usage.md#任务与启动配置的依赖)，不提供断点调试。
 3. **把失败日志交给 Agent。** 在运行中心选中任务，按 `A` 选择当前工程里的 Agent。日志路径会填入它的输入框，检查后再发送。
 
 这些操作都可以直接用键盘或鼠标完成。启用[可选的本地模型](#可选的本地模型)后，还可以按 `Alt+Space` 说「打开一个 Pi，然后最大化它」。模型也会根据最近的对话生成面板标题，方便你区分多个会话。
@@ -81,7 +83,9 @@ nlsh-gui-update --rollback      # 离线切回上一次安装的版本
 1. 按 `Alt+A` 新建面板，回车创建 Shell。用 `j/k` 选择已安装的 Agent，`h/l` 切换「自动」「堆叠」「悬浮」。第三方 Agent 需要单独安装并登录。
 2. 用 `Alt+h/j/k/l` 切换焦点，加 Shift 移动面板。用 `Alt+F` [悬浮或放回面板](docs/usage.md#悬浮面板)，`Alt+V` 显隐悬浮层，`Alt+Z` 放大或还原，`Alt+U` 撤销布局改动。
 3. 按 `Alt+W` 管理工程，`Alt+P` 搜索会话，`Alt+E` 浏览文件，`Alt+G` 查看改动，`Alt+N` 打开通知。
-4. 用 `Alt+M` 将快捷键交给终端内的程序，再按一次解锁。`F1` 查看帮助，`Ctrl+,` 打开设置。
+4. 按 `Alt+R` 打开运行中心，用 `b` 停靠到底部。未启用模型时按 `Alt+Space` 搜索命令。
+5. `Alt+O` 打开[远程终端](docs/usage.md#远程终端实验性)，Tab 查看远端后台会话。此功能还在实验阶段，需要两端安装包含远程宿主的版本。
+6. 用 `Alt+M` 将快捷键交给终端内的程序，再按一次解锁。`F1` 查看帮助，`Ctrl+,` 打开设置。
 
 ```bash
 nlsh-gui --session work          # 新建或接回指定会话
@@ -131,6 +135,7 @@ nlsh-gui/
 │   │   ├── src/
 │   │   │   ├── main.rs        命令行入口和启动
 │   │   │   ├── session.rs     会话宿主、挂起与接回
+│   │   │   ├── remote/        SSH 客户端、无图形宿主与终端快照
 │   │   │   ├── render/        GPU、字形缓存、主题
 │   │   │   ├── terminal/      PTY、VT 和 Shell 事件
 │   │   │   └── ui/

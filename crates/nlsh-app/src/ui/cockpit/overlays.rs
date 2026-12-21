@@ -174,7 +174,7 @@ pub(super) fn render_overlays(
         let hx = (w - hw - 12.0).max(12.0);
         let hy = TOP_BAR_H + 8.0;
         let lines = [
-            ("Alt+Space", if ui.model_available {"指令栏与终端切换，Esc 保留草稿"} else {"打开模型设置"}),
+            ("Alt+Space", if ui.model_available {"指令栏与终端切换，Esc 保留草稿"} else {"搜索命令和快捷键"}),
             ("Alt+h/j/k/l", "聚焦左、下、上、右面板"),
             ("Alt+Shift+h/j/k/l", "与相邻格换位，保持当前布局"),
             ("Alt+P / 1–9", "面板列表 / 按当前工程面板编号跳转"),
@@ -186,6 +186,7 @@ pub(super) fn render_overlays(
             ("Alt+F / Alt+V", "悬浮或放回 / 显隐悬浮层"),
             ("Alt+Z", "放大当前面板或还原"),
             ("Alt+U / Alt+Shift+U", "撤销 / 重做布局"),
+            ("Alt+O", "连接远程主机或返回本地"),
             ("Alt+W / Alt+Shift+W", "工程列表，r 改名 / 收起当前工程"),
             ("Alt+E / G", "文件树 / Git 改动"),
             ("Alt+R / Alt+Shift+R", "运行中心 / 运行默认配置"),

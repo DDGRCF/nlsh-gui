@@ -4,12 +4,32 @@ use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Hover {
-    pending: Option<(bool, Instant)>,
-    ready: Option<bool>,
+    pending: Option<(Tip, Instant)>,
+    ready: Option<Tip>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tip {
+    History(bool),
+    Lock,
+    Notices,
+    New,
+    Settings,
+}
+impl Tip {
+    pub fn of(target: &HitTarget) -> Option<Self> {
+        Some(match target {
+            HitTarget::LayoutHistory { redo } => Self::History(*redo),
+            HitTarget::ShortcutLock => Self::Lock,
+            HitTarget::NoticeToggle => Self::Notices,
+            HitTarget::AgentMenuBtn => Self::New,
+            HitTarget::Settings => Self::Settings,
+            _ => return None,
+        })
+    }
+}
 impl Hover {
-    pub fn tick(&mut self, hovered: Option<bool>, now: Instant) -> (bool, Option<Instant>) {
+    pub fn tick(&mut self, hovered: Option<Tip>, now: Instant) -> (bool, Option<Instant>) {
         let previous = self.ready;
         if self.pending.map(|(redo, _)| redo) != hovered {
             self.pending = hovered.map(|redo| (redo, now + Duration::from_millis(320)));
@@ -81,7 +101,54 @@ pub(super) fn render(
     ui: &UiState,
     hits: &[HitRegion],
 ) {
-    let Some(redo) = ui.history_hover.ready else {
+    let Some(tip) = ui.history_hover.ready else {
+        return;
+    };
+    let Tip::History(redo) = tip else {
+        let Some(hit) = hits
+            .iter()
+            .find(|h| Tip::of(&h.target) == Some(tip) && point_in_rect(ui.hover_pos, h.rect))
+        else {
+            return;
+        };
+        let text = match tip {
+            Tip::Lock if ui.locked_panes.contains(&layout.focused) => "解锁快捷键    Alt+M".into(),
+            Tip::Lock => "锁定快捷键    Alt+M".into(),
+            Tip::New => "新建面板    Alt+A".into(),
+            Tip::Settings => "设置    Ctrl+,".into(),
+            Tip::Notices if ui.notices.count() > 0 => {
+                format!("{} 条未读通知    Alt+N", ui.notices.count())
+            }
+            Tip::Notices if ui.notices.muted => "通知 · 免打扰    Alt+N".into(),
+            Tip::Notices => "通知    Alt+N".into(),
+            Tip::History(_) => unreachable!(),
+        };
+        let w = atlas.measure_text_width(&text, 11.5, false) + 22.;
+        let x = (hit.rect[0] + 14. - w / 2.).clamp(6., (ui.width - w - 6.).max(6.));
+        let y = TOP_BAR_H + 4.;
+        let layer = draw.add_layer(None);
+        layer.push_rounded_rect(
+            x,
+            y,
+            w,
+            28.,
+            6.,
+            rgba_hex(BG_L2, 1.),
+            1.,
+            rgba_hex(BORDER_STRONG, 1.),
+        );
+        layer.push_text(
+            atlas,
+            &text,
+            x + 11.,
+            text_y_centered(y, 28., 11.5),
+            11.5,
+            TEXT_PRIMARY,
+            1.,
+            false,
+            false,
+            None,
+        );
         return;
     };
     let Some(hit) = hits.iter().find(|h| {

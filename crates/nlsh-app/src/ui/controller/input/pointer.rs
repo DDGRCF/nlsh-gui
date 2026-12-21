@@ -42,6 +42,14 @@ impl CockpitApp {
             })
             .map(|h| h.target.clone());
 
+        if self.ui.palette.is_some() {
+            match hit {
+                Some(HitTarget::Palette(Some(i)))=>self.palette_choose(i),
+                Some(HitTarget::Palette(None))=>{},
+                _=>self.close_palette(),
+            }
+            return;
+        }
         if self.ui.explorer.dialog.is_some(){
             if let Some(HitTarget::FileConfirm(yes))=hit{self.confirm_file_action(yes);}
             return;
@@ -68,9 +76,13 @@ impl CockpitApp {
             }
             return;
         }
-        if self.ui.runs.open {
-            self.run_action(match hit { Some(HitTarget::Run(a)) => a, _ => runner::Action::Cancel });
-            return;
+        if self.ui.run_focused() {
+            if self.ui.run_height()>0. && !matches!(hit,Some(HitTarget::Run(_))) {
+                self.ui.runs.blur();
+            } else {
+                self.run_action(match hit { Some(HitTarget::Run(a)) => a, _ => runner::Action::Cancel });
+                return;
+            }
         }
         if self.ui.settings.is_some() {
             if let Some(HitTarget::Setting(i)) = hit { self.adjust_settings(i); }
@@ -147,8 +159,9 @@ impl CockpitApp {
 
         match target {
             HitTarget::Run(a) => self.run_action(a),
+            HitTarget::Hosts => self.choose_host(),
             HitTarget::Settings => self.open_settings(),
-            HitTarget::Setting(_) | HitTarget::MenuHelp => {}
+            HitTarget::Palette(_) | HitTarget::Setting(_) | HitTarget::MenuHelp => {}
             HitTarget::Projects => self.project_menu(),
             HitTarget::ProjectRow(_) | HitTarget::ProjectEdit(_) => {}
             HitTarget::NoticeToggle => self.ui.notices.toggle(),

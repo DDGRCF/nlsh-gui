@@ -1,3 +1,4 @@
+mod remote;
 mod render;
 mod session;
 mod terminal;
@@ -33,6 +34,9 @@ use ui::cockpit::{
 #[derive(Parser, Debug)]
 #[command(name = "nlsh-gui", version, about = "纯端侧自然语言多面板终端与 Multi-Agent 指挥舱")]
 struct Cli {
+    /// 无图形远程宿主控制，供 SSH 通道使用
+    #[arg(long, group="control",value_parser=["open","attach","serve","list","quit"])]
+    remote_service:Option<String>,
     /// 打开或接回指定会话
     #[arg(long, default_value = "main")]
     session: String,
@@ -261,6 +265,7 @@ fn run_smoke_test(cfg: AppConfig, cwd: PathBuf) -> Result<()> {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    if let Some(mode)=cli.remote_service { return remote::execute(&mode,&cli.session); }
     if let Some(raw) = cli.agent {
         let value = session::agent(&cli.session, raw).unwrap_or_else(|e|
             serde_json::json!({"ok":false,"code":"transport","error":e.to_string()}));

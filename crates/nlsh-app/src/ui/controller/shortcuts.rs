@@ -3,6 +3,8 @@ use super::{Key, ModifiersState as Mods, NamedKey};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Surface {
     Workspace,
+    Remote,
+    Palette,
     Help,
     Launcher,
     Settings,
@@ -38,7 +40,7 @@ pub(super) fn accepts(surface: Surface, key: &Key, mods: Mods) -> bool {
             Workspace => true,
             Settings => letter(key, "v"),
             Editor => letter(key, "av") || matches!(key, Key::Named(NamedKey::Enter)),
-            Explorer => letter(key, "anp") || matches!(key, Key::Named(NamedKey::Enter)),
+            Explorer => letter(key, "anpf") || matches!(key, Key::Named(NamedKey::Enter)),
             Git => letter(key, "np"),
             _ => false,
         };
@@ -67,7 +69,7 @@ pub(super) fn accepts(surface: Surface, key: &Key, mods: Mods) -> bool {
         Explorer => letter(key, "egpnbw") || matches!(key, Key::Named(NamedKey::Space)),
         Git => letter(key, "g"),
         Help => help(key, mods),
-        Settings | Editor => false,
+        Settings | Editor | Palette | Remote => false,
     }
 }
 
@@ -80,7 +82,7 @@ mod tests {
     #[test]
     fn shortcuts_do_not_fall_through() {
         for surface in [
-            Project, Launcher, Notices, Picker, Settings, Git, Editor, Explorer,
+            Project, Launcher, Notices, Picker, Settings, Git, Editor, Explorer, Palette, Remote,
         ] {
             assert!(!accepts(surface, &ch("w"), Mods::CONTROL | Mods::SHIFT));
             assert!(!accepts(surface, &ch("d"), Mods::ALT | Mods::SHIFT));
@@ -145,9 +147,9 @@ impl CockpitApp {
     pub(super) fn surface(&self) -> Surface {
         use Surface::*;
         let ui = &self.ui;
-        if ui.help_overlay_open {
+        if self.remote.is_some(){Remote} else if ui.palette.is_some(){Palette} else if ui.help_overlay_open {
             Help
-        } else if ui.settings.is_some() || ui.runs.open {
+        } else if ui.settings.is_some() || ui.run_focused() {
             Settings
         } else if ui.projects.editor.is_some() {
             Editor

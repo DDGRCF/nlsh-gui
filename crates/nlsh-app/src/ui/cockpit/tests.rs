@@ -495,3 +495,32 @@ fn pane_motion_benchmark() {
         samples[149], samples[284], samples[296]
     );
 }
+
+#[test]
+fn shell_caption_keeps_manual_and_command_titles() {
+    let mut r=nlsh_layout::PaneRecord::new(PaneId(1),"/tmp/work/src".into());
+    r.l1_title="Shell 终端".into();
+    assert_eq!(session_title(&r),Some("src"));
+    r.command_running=true;
+    r.l1_title="cargo test".into();
+    assert_eq!(session_title(&r),Some("cargo test"));
+    r.manual_title=Some("后端".into());
+    assert_eq!(session_title(&r),Some("后端"));
+}
+#[test]
+fn pinned_run_returns_focus_and_preserves_preference_on_short_windows() {
+    let mut ui=UiState::default();
+    ui.height=840.;
+    ui.runs.open=true;
+    ui.runs.docked=true;
+    assert!(ui.run_height()>0. && ui.run_focused());
+    ui.runs.blur();
+    assert!(!ui.run_focused());
+    ui.height=320.;
+    assert_eq!(ui.run_height(),0.);
+    assert!(ui.run_focused());
+    ui.height=840.;
+    assert!(ui.run_height()>0.);
+    ui.runs.open=false;
+    assert_eq!(ui.run_height(),0.);
+}

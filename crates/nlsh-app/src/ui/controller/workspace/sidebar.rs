@@ -17,6 +17,7 @@ impl CockpitApp {
         let Some(rt) = &self.rt else { return };
         let loaded = if cwd_changed { 0 } else { self.ui.shell_sidebar.loaded_count };
         let explorer = &self.ui.explorer;
+        let hide_dotfiles=explorer.hide_dotfiles;
         let expanded=if cwd_changed {HashSet::new()}else{explorer.expanded.clone()};
         let tx = self.async_tx.clone();
         let wake = self.wake_cb.clone();
@@ -24,7 +25,7 @@ impl CockpitApp {
         self.stage_refresh = false;
         self.last_sidebar_refresh = Instant::now();
         rt.spawn_blocking(move || {
-            let mut data = collect_tree(Path::new(&cwd),expanded);
+            let mut data = collect_tree(Path::new(&cwd),expanded,hide_dotfiles);
             data.preserve_loaded_count(loaded);
             let runs = run_config::Catalog::discover(Path::new(&cwd));
             let _ = tx.send(AsyncResult::Sidebar(data, runs));
@@ -36,6 +37,10 @@ impl CockpitApp {
         self.sidebar_pending = false;
         if !self.stage_pending && !self.stage_refresh {
             self.ui.git_busy = false;
+        }
+        if next_data.hide_dotfiles != self.ui.explorer.hide_dotfiles {
+            self.refresh_sidebar_if_needed(true);
+            return;
         }
         let cwd = next_data.cwd.clone();
         if self.sidebar_cwd() != cwd {

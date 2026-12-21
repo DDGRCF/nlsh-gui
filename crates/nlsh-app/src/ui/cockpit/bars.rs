@@ -15,11 +15,22 @@ pub(super) fn render_top_bar(
     layer.push_rect(0.0, 0.0, w, TOP_BAR_H, rgba_hex(BG_L0, 1.0));
     layer.push_rect(0.0, TOP_BAR_H - 1.0, w, 1.0, rgba_hex(BORDER_SUBTLE, 0.55));
 
-    let mut rx=crate::ui::chrome::draw(layer,atlas,ui,w);
+    let mut rx = crate::ui::chrome::draw(layer, atlas, ui, w);
     if ui.model_loading && w > 560. {
         let label = "AI 加载中";
         rx -= atlas.measure_text_width(label, 11., false) + 10.;
-        layer.push_text(atlas,label,rx,text_y_centered(0.,TOP_BAR_H,11.),11.,TEXT_SECONDARY,1.,false,false,None);
+        layer.push_text(
+            atlas,
+            label,
+            rx,
+            text_y_centered(0., TOP_BAR_H, 11.),
+            11.,
+            TEXT_SECONDARY,
+            1.,
+            false,
+            false,
+            None,
+        );
     }
     let btn_h = 24.0;
     let btn_y = (TOP_BAR_H - btn_h) * 0.5;
@@ -32,7 +43,14 @@ pub(super) fn render_top_bar(
             help_r[2],
             help_r[3],
             6.0,
-            rgba_hex(if ui.help_overlay_open { BG_L2 } else { BG_HOVER }, 1.0),
+            rgba_hex(
+                if ui.help_overlay_open {
+                    BG_L2
+                } else {
+                    BG_HOVER
+                },
+                1.0,
+            ),
             0.0,
             [0.0; 4],
         );
@@ -61,56 +79,100 @@ pub(super) fn render_top_bar(
         target: HitTarget::HelpToggle,
     });
     rx = help_r[0] - 6.0;
-    if w >= 455. {
-        rx -= 42.;
-        let rect = [rx, btn_y, 42., btn_h];
-        let color = if point_in_rect(ui.hover_pos, rect) { TEXT_PRIMARY } else { TEXT_MUTED };
-        layer.push_text(atlas, "设置", rx+8., text_y_centered(btn_y,btn_h,11.5),11.5,color,1.,false,false,None);
-        hits.push(HitRegion {rect, target: HitTarget::Settings});
-    }
-    let unread = ui.notices.count();
-    let label = if unread > 0 { format!("通知 {unread}") }
-        else if ui.notices.muted { "免打扰".into() } else { "通知".into() };
-    let width = atlas.measure_text_width(&label, 11.5, false) + 16.;
-    rx -= width;
-    let rect = [rx, btn_y, width, btn_h];
-    let tint = if unread > 0 { ACCENT_BASH } else if point_in_rect(ui.hover_pos, rect) {
-        TEXT_PRIMARY
-    } else { TEXT_MUTED };
-    layer.push_text(atlas, &label, rx + 8., text_y_centered(btn_y, btn_h, 11.5),
-        11.5, tint, 1., false, false, None);
-    hits.push(HitRegion { rect, target: HitTarget::NoticeToggle });
-
     let locked = ui.locked_panes.contains(&layout.focused);
-    for (text, target, active) in [
-        (if locked { "解锁" } else { "锁键" }, HitTarget::ShortcutLock, locked),
-        ("+", HitTarget::AgentMenuBtn, ui.agent_menu_open),
+    for target in [
+        HitTarget::Settings,
+        HitTarget::NoticeToggle,
+        HitTarget::ShortcutLock,
+        HitTarget::AgentMenuBtn,
     ] {
-        let plus = matches!(target, HitTarget::AgentMenuBtn);
-        if !plus && rx < 150. {continue;}
-        let width = if plus { 28. } else { atlas.measure_text_width(text, 11.5, false) + 16. };
-        if rx < width + 48. { continue; }
-        rx -= width + 3.;
-        let rect = [rx, btn_y, width, btn_h];
-        let hover = point_in_rect(ui.hover_pos, rect);
-        let color = if active { ACCENT_BASH } else if hover { TEXT_PRIMARY } else { TEXT_SECONDARY };
-        if hover || active {
-            layer.push_rounded_rect(rx,btn_y,width,btn_h,6.,rgba_hex(color,0.12),0.,[0.;4]);
+        if rx < 100.
+            || (rx < 158. && matches!(target, HitTarget::Settings | HitTarget::ShortcutLock))
+        {
+            continue;
         }
-        if plus {
-            let (cx, cy) = (rx + width * 0.5, btn_y + btn_h * 0.5);
-            for (w,h) in [(12., 1.6), (1.6, 12.)] {
-                layer.push_rounded_rect(cx-w/2.,cy-h/2.,w,h,0.8,rgba_hex(color,1.),0.,[0.;4]);
-            }
+        rx -= 30.;
+        let r = [rx, btn_y, 28., btn_h];
+        let hover = point_in_rect(ui.hover_pos, r);
+        let active = match target {
+            HitTarget::ShortcutLock => locked,
+            HitTarget::Settings => ui.settings.is_some(),
+            HitTarget::NoticeToggle => ui.notices.open,
+            _ => ui.agent_menu_open,
+        };
+        let tint = if active {
+            ACCENT_PRIMARY
+        } else if hover {
+            TEXT_PRIMARY
         } else {
-            layer.push_text(atlas,text,rx+8.,text_y_centered(btn_y,btn_h,11.5),11.5,color,1.,false,false,None);
+            TEXT_SECONDARY
+        };
+        if active || hover {
+            layer.push_rounded_rect(rx, btn_y, 28., btn_h, 6., rgba_hex(tint, 0.13), 0., [0.; 4]);
         }
-        hits.push(HitRegion {rect,target});
+        let (x, y) = (rx + 14., TOP_BAR_H * 0.5);
+        let ink = rgba_hex(tint, 1.);
+        let clear = [0.; 4];
+        match target {
+            HitTarget::Settings => {
+                for (dy, dx) in [(-4., -2.), (0., 3.), (4., -3.)] {
+                    layer.push_rect(x - 6., y + dy, 12., 1., ink);
+                    layer.push_rounded_rect(x + dx - 1.5, y + dy - 1., 3., 3., 1.5, ink, 0., clear);
+                }
+            }
+            HitTarget::ShortcutLock => {
+                let top = if locked { y - 7. } else { y - 8. };
+                layer.push_rounded_rect(x - 4., top, 8., 9., 4., clear, 1.35, ink);
+                let bg = rgba_hex(BG_L0, 1.);
+                if !locked {
+                    layer.push_rect(x + 2., y - 3., 4., 4., bg);
+                }
+                layer.push_rounded_rect(
+                    x - 6.,
+                    y - 1.,
+                    12.,
+                    8.,
+                    2.,
+                    if locked { ink } else { bg },
+                    1.35,
+                    ink,
+                );
+                layer.push_rect(x - 0.75, y + 1.5, 1.5, 3., if locked { bg } else { ink });
+            }
+            HitTarget::NoticeToggle => {
+                layer.push_rounded_rect(x - 5., y - 6., 10., 10., 4., clear, 1.3, ink);
+                layer.push_rounded_rect(x - 7., y + 3., 14., 1.5, 0.75, ink, 0., clear);
+                layer.push_rounded_rect(x - 1.5, y + 6., 3., 1.5, 0.75, ink, 0., clear);
+                if ui.notices.count() > 0 {
+                    layer.push_rounded_rect(
+                        x + 2.,
+                        y - 9.,
+                        7.,
+                        7.,
+                        3.5,
+                        rgba_hex(STATUS_AMBER, 1.),
+                        1.,
+                        rgba_hex(BG_L0, 1.),
+                    );
+                } else if ui.notices.muted {
+                    for i in -6..=6 {
+                        let d = i as f32;
+                        layer.push_rect(x + d - 1., y - d - 1., 2., 2., ink);
+                    }
+                }
+            }
+            _ => {
+                for (w, h) in [(12., 1.6), (1.6, 12.)] {
+                    layer.push_rounded_rect(x - w / 2., y - h / 2., w, h, 0.8, ink, 0., clear);
+                }
+            }
+        }
+        hits.push(HitRegion { rect: r, target });
     }
 
     layout_history::buttons(layer, atlas, layout, ui, hits, &mut rx);
 
-    // 左侧：侧边栏折叠/展开按钮 + 极简面板页签（无框、去上下文与冗余摘要）
+    // 左侧：侧栏、工程与运行入口。平铺时不重复列出面板。
     let sb_btn = [10.0, btn_y, 24.0, btn_h];
     let sb_hov = point_in_rect(ui.hover_pos, sb_btn);
     if sb_hov || ui.sidebar_expanded {
@@ -158,23 +220,89 @@ pub(super) fn render_top_bar(
     });
 
     let mut lx = 40.0;
+    if rx > 264. {
+        let rect = [lx, btn_y, 58., btn_h];
+        let hover = point_in_rect(ui.hover_pos, rect);
+        layer.push_rounded_rect(
+            lx,
+            btn_y,
+            58.,
+            btn_h,
+            6.,
+            rgba_hex(ACCENT_PRIMARY, if hover { 0.16 } else { 0.055 }),
+            0.,
+            [0.; 4],
+        );
+        layer.push_text(
+            atlas,
+            "本地  ▾",
+            lx + 9.,
+            text_y_centered(btn_y, btn_h, 11.5),
+            11.5,
+            TEXT_SECONDARY,
+            1.,
+            false,
+            false,
+            None,
+        );
+        hits.push(HitRegion {
+            rect,
+            target: HitTarget::Hosts,
+        });
+        lx += 61.;
+    }
     if rx > 200. {
         let mut project = ui.projects.current.clone();
-        while atlas.measure_text_width_bold(&project, 11.5, false, true) > 106. { project.pop(); }
-        if project != ui.projects.current { project.push('…'); }
+        while atlas.measure_text_width_bold(&project, 11.5, false, true) > 106. {
+            project.pop();
+        }
+        if project != ui.projects.current {
+            project.push('…');
+        }
         let label = format!("{project}  ▾");
         let pw = atlas.measure_text_width_bold(&label, 11.5, false, true) + 20.;
         let rect = [lx, btn_y, pw, btn_h];
-        layer.push_rounded_rect(lx, btn_y, pw, btn_h, 6., rgba_hex(ACCENT_PRIMARY,
-            if point_in_rect(ui.hover_pos, rect) { 0.21 } else { 0.10 }), 0., [0.;4]);
-        layer.push_text(atlas, &label, lx + 10., text_y_centered(btn_y, btn_h, 11.5),
-            11.5, ACCENT_PRIMARY, 1., false, true, None);
-        hits.push(HitRegion { rect, target: HitTarget::Projects });
+        layer.push_rounded_rect(
+            lx,
+            btn_y,
+            pw,
+            btn_h,
+            6.,
+            rgba_hex(
+                ACCENT_PRIMARY,
+                if point_in_rect(ui.hover_pos, rect) {
+                    0.21
+                } else {
+                    0.10
+                },
+            ),
+            0.,
+            [0.; 4],
+        );
+        layer.push_text(
+            atlas,
+            &label,
+            lx + 10.,
+            text_y_centered(btn_y, btn_h, 11.5),
+            11.5,
+            ACCENT_PRIMARY,
+            1.,
+            false,
+            true,
+            None,
+        );
+        hits.push(HitRegion {
+            rect,
+            target: HitTarget::Projects,
+        });
         lx += pw + 8.;
     }
-    let cwd = ui.explorer.directory.as_deref()
-        .or_else(|| registry.get(layout.focused).map(|rec|rec.cwd.as_str()));
-    if cwd.is_some_and(|cwd|ui.runs.matches(cwd, &ui.projects.current)) {
+    let cwd = ui
+        .explorer
+        .directory
+        .as_deref()
+        .or_else(|| registry.get(layout.focused).map(|rec| rec.cwd.as_str()));
+    if cwd.is_some_and(|cwd| ui.runs.matches(cwd, &ui.projects.current)) {
         crate::ui::controller::runner::toolbar(layer, atlas, ui, layout, hits, &mut lx, rx);
     }
     let max_lx = rx - 42.;
@@ -183,17 +311,47 @@ pub(super) fn render_top_bar(
         let width = atlas.measure_text_width(label, 11.5, false) + 16.;
         if lx + width <= max_lx {
             let rect = [lx, btn_y, width, btn_h];
-            let color = if point_in_rect(ui.hover_pos, rect) { TEXT_PRIMARY } else { TEXT_MUTED };
-            layer.push_text(atlas, label, lx + 8., text_y_centered(btn_y, btn_h, 11.5),
-                11.5, color, 1., false, false, None);
-            hits.push(HitRegion { rect, target: HitTarget::PaneZoom(id) });
+            let color = if point_in_rect(ui.hover_pos, rect) {
+                TEXT_PRIMARY
+            } else {
+                TEXT_MUTED
+            };
+            layer.push_text(
+                atlas,
+                label,
+                lx + 8.,
+                text_y_centered(btn_y, btn_h, 11.5),
+                11.5,
+                color,
+                1.,
+                false,
+                false,
+                None,
+            );
+            hits.push(HitRegion {
+                rect,
+                target: HitTarget::PaneZoom(id),
+            });
             lx += width + 8.;
         }
         // A zoomed stack keeps its own rows. The workspace's other panes
         // remain accessible from the toolbar instead of displacing a row.
-        if snap.stack_bars.iter().any(|s| s.panes.contains(&id) && s.panes.len() < snap.all_rects.len()) {
-            zoom_tabs::render(layer, atlas, ui, registry, zoom_tabs::global_ids(snap),
-                id, [lx, 0., max_lx - lx, TOP_BAR_H], 1., hits);
+        if snap
+            .stack_bars
+            .iter()
+            .any(|s| s.panes.contains(&id) && s.panes.len() < snap.all_rects.len())
+        {
+            zoom_tabs::render(
+                layer,
+                atlas,
+                ui,
+                registry,
+                zoom_tabs::global_ids(snap),
+                id,
+                [lx, 0., max_lx - lx, TOP_BAR_H],
+                1.,
+                hits,
+            );
         }
         return;
     }
@@ -202,98 +360,28 @@ pub(super) fn render_top_bar(
         let width = atlas.measure_text_width(&label, 11.5, false) + 16.;
         if lx + width <= max_lx {
             let rect = [lx, btn_y, width, btn_h];
-            let color = if point_in_rect(ui.hover_pos, rect) { TEXT_PRIMARY } else { TEXT_MUTED };
-            layer.push_text(atlas, &label, lx+8., text_y_centered(btn_y, btn_h, 11.5),
-                11.5, color, 1., false, false, None);
-            hits.push(HitRegion { rect, target: HitTarget::PaneList(first) });
-            lx += width + 4.;
-        }
-    }
-    for rec in registry.sorted_top(32, layout.focused).into_iter()
-        .filter(|r| !layout.hidden.contains(&r.id)).take(6) {
-        let is_focus = rec.id == layout.focused;
-        let label = friendly_agent_name(rec.agent);
-        let badge_w = badge_width(rec.id);
-        let tw = if agent_mark(rec.agent,ui.ascii_icons).is_some() {14.} else {atlas.measure_text_width_bold(label, 11.5, false, is_focus)};
-        let pw = (tw + badge_w + 29.0).min(170.0);
-        if lx + pw > max_lx {
-            break;
-        }
-        let r = [lx, btn_y, pw, btn_h];
-        let hov = point_in_rect(ui.hover_pos, r);
-        if is_focus || hov {
-            layer.push_rounded_rect(
-                r[0],
-                r[1],
-                r[2],
-                r[3],
-                6.0,
-                rgba_hex(if is_focus { BG_L2 } else { BG_HOVER }, if is_focus { 1.0 } else { 0.55 }),
-                0.0,
-                [0.0; 4],
-            );
-        }
-        if is_focus {
-            let line_w = (r[2] - 18.0).max(10.0);
-            layer.push_rounded_rect(
-                r[0] + (r[2] - line_w) * 0.5,
-                r[1] + r[3] - 2.0,
-                line_w,
-                1.5,
-                0.75,
-                rgba_hex(agent_color(rec.agent), 0.95),
-                0.0,
-                [0.0; 4],
-            );
-        }
-        if ui.notices.unread(rec.id) {
-            layer.push_rounded_rect(r[0] + 4.5, btn_y + (btn_h - 10.) * 0.5, 10., 10., 5.,
-                rgba_hex(ACCENT_BASH, 0.2), 1., rgba_hex(ACCENT_BASH, 1.));
-        }
-        let dot_col = if rec.activity != AgentActivity::Idle {
-            rgba_hex(activity_color(rec.activity), 0.95)
-        } else {
-            rgba_hex(TEXT_MUTED, 0.45)
-        };
-        layer.push_rounded_rect(
-            r[0] + 7.0,
-            btn_y + (btn_h - 5.0) * 0.5,
-            5.0,
-            5.0,
-            2.5,
-            dot_col,
-            0.0,
-            [0.0; 4],
-        );
-        pane_badge(
-            layer, atlas, rec.id, [r[0] + 16.0, btn_y + btn_h * 0.5],
-            focus_edge_color(rec.agent), is_focus, 1.0,
-        );
-        if !draw_agent_mark(layer,atlas,rec.agent,ui.ascii_icons,[r[0]+21.+badge_w,btn_y+btn_h*0.5],14.,1.) {
+            let color = if point_in_rect(ui.hover_pos, rect) {
+                TEXT_PRIMARY
+            } else {
+                TEXT_MUTED
+            };
             layer.push_text(
                 atlas,
-                label,
-                r[0] + 21.0 + badge_w,
+                &label,
+                lx + 8.,
                 text_y_centered(btn_y, btn_h, 11.5),
                 11.5,
-                if is_focus {
-                    TEXT_PRIMARY
-                } else if hov {
-                    TEXT_SECONDARY
-                } else {
-                    TEXT_MUTED
-                },
-                1.0,
+                color,
+                1.,
                 false,
-                is_focus,
-                Some(pw - badge_w - 25.0),
+                false,
+                None,
             );
+            hits.push(HitRegion {
+                rect,
+                target: HitTarget::PaneList(first),
+            });
         }
-        hits.push(HitRegion {
-            rect: r,
-            target: HitTarget::TopPanePill(rec.id),
-        });
-        lx += pw + 4.0;
     }
 }
 
@@ -441,15 +529,40 @@ pub(super) fn render_pane_header_actions(
     right_edge -= btn_sz + 3.;
     let rect = [right_edge, btn_y, btn_sz, btn_sz];
     let hover = point_in_rect(hover_pos, rect);
-    let color = if floating { ACCENT_PRIMARY } else if hover { TEXT_PRIMARY } else { TEXT_MUTED };
+    let color = if floating {
+        ACCENT_PRIMARY
+    } else if hover {
+        TEXT_PRIMARY
+    } else {
+        TEXT_MUTED
+    };
     if hover {
-        layer.push_rounded_rect(right_edge, btn_y, btn_sz, btn_sz, 5.,
-            rgba_hex(BG_HOVER, 0.8), 0., [0.; 4]);
+        layer.push_rounded_rect(
+            right_edge,
+            btn_y,
+            btn_sz,
+            btn_sz,
+            5.,
+            rgba_hex(BG_HOVER, 0.8),
+            0.,
+            [0.; 4],
+        );
     }
     for (dx, dy) in [(4., 8.), (8., 4.)] {
-        layer.push_rounded_rect(right_edge + dx, btn_y + dy, 9., 8., 1.5,
-            rgba_hex(BG_L2, 1.), 1., rgba_hex(color, if hover || floating { 1. } else { 0.72 }));
+        layer.push_rounded_rect(
+            right_edge + dx,
+            btn_y + dy,
+            9.,
+            8.,
+            1.5,
+            rgba_hex(BG_L2, 1.),
+            1.,
+            rgba_hex(color, if hover || floating { 1. } else { 0.72 }),
+        );
     }
-    hits.push(HitRegion { rect, target: HitTarget::PaneFloat(pane_id) });
+    hits.push(HitRegion {
+        rect,
+        target: HitTarget::PaneFloat(pane_id),
+    });
     right_edge - 8.
 }

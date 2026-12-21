@@ -9,6 +9,7 @@ pub mod motion;
 mod notices;
 mod panel_plan;
 mod picker;
+mod palette;
 mod project_ui;
 mod reorder;
 pub(crate) mod settings;

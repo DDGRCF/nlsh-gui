@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 #[derive(Clone, Debug, Default)]
 pub struct Explorer {
+    pub hide_dotfiles: bool,
     pub active: bool,
     pub expanded: std::collections::HashSet<PathBuf>,
     pub space_down: bool,
@@ -302,7 +303,7 @@ mod tests {
             (vec![a, b.clone()], vec!["a", "b", "leaf", "zzz"]),
             (vec![b], vec!["a", "zzz"]),
         ] {
-            let data = collect_tree(&root, set.into_iter().collect());
+            let data = collect_tree(&root, set.into_iter().collect(), false);
             assert_eq!(
                 data.entries
                     .iter()

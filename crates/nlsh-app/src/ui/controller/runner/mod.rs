@@ -42,6 +42,7 @@ pub enum Action {
     Share,
     Cancel,
     Inside,
+    Dock,
     Console,
 }
 #[derive(Clone, Debug, Default)]
@@ -55,6 +56,8 @@ pub struct State {
     editors: HashMap<PaneId, PathBuf>,
     confirm: Option<(Choice, String)>,
     pub open: bool,
+    pub docked: bool,
+    pub passive: bool,
     cursor: usize,
     last_view: Option<Choice>,
     input: bool,
@@ -66,6 +69,9 @@ pub struct State {
     agent: usize,
 }
 impl State {
+    pub fn pinned(&self) -> bool {
+        self.open && self.docked && self.confirm.is_none() && self.targets.is_empty()
+    }
     pub fn matches(&self, cwd: &str, project: &str) -> bool {
         self.cwd == cwd && self.project == project
     }
@@ -74,7 +80,12 @@ impl State {
         self.catalog = Catalog::default();
         self.cwd.clear()
     }
+    pub fn blur(&mut self) {
+        self.input = false;
+        self.passive = true;
+    }
     fn dismiss(&mut self) {
+        self.passive = false;
         if self.console_id().is_some() {
             self.last_view = Some(self.choice(self.cursor));
         }
@@ -137,6 +148,7 @@ impl State {
         catalog
     }
     fn show(&mut self) {
+        self.passive = false;
         self.open = true;
     }
     pub fn menu(&self) -> (crate::ui::menu::Menu, usize) {
@@ -180,6 +192,7 @@ impl CockpitApp {
             Key::Named(NamedKey::ArrowDown) => Move(1),
             Key::Named(NamedKey::ArrowUp) => Move(-1),
             Key::Character(c) => match c.as_str() {
+                "b" => Dock,
                 "j" => Move(1),
                 "k" => Move(-1),
                 "x" => Stop,
@@ -208,6 +221,15 @@ impl CockpitApp {
     }
     fn handle_run(&mut self, a: Action) -> Result<()> {
         use self::Action::*;
+        self.ui.runs.passive = false;
+        if matches!(a, Dock) {
+            if self.ui.height < 590. && !self.ui.runs.docked {
+                anyhow::bail!("窗口高度不足，放大后可停靠")
+            }
+            self.ui.runs.docked = !self.ui.runs.docked;
+            self.ui.runs.input = false;
+            return Ok(());
+        }
         if matches!(a, Inside) {
             return Ok(());
         }

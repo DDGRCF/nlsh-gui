@@ -106,7 +106,7 @@ impl CockpitApp {
 
         let is_tui_sleep = matches!(self.ui.focus_target, FocusTarget::PaneTerminal(_))
             && (self.ui.locked_panes.contains(&self.layout.focused) || focused_rec.is_some_and(|r| r.is_busy_interactive()));
-        let dock_h = self.ui.dock_height(is_tui_sleep);
+        let dock_h = self.ui.dock_height(is_tui_sleep)+self.ui.run_height();
         let sidebar_w = if self.ui.sidebar_width_anim > 0.0 && win_w >= 640.0 {
             self.ui
                 .sidebar_width_anim
@@ -117,7 +117,7 @@ impl CockpitApp {
         let ws = compute_workspace_rect(win_w, win_h, sidebar_w, dock_h);
         // Use the final sidebar width and ignore transient banners. Keep at least
         // 26 columns and six rows after the header, padding and pane gaps.
-        let target = compute_workspace_rect(win_w, win_h, target_w, self.ui.dock_height(false));
+        let target = compute_workspace_rect(win_w, win_h, target_w, self.ui.dock_height(false)+self.ui.run_height());
         self.layout.set_min_tile(
             (26. * self.atlas.mono_cell_w + 28. + PANE_GAP).ceil() / target[2],
             (6. * self.atlas.mono_line_h + PANE_HEADER_H + 21. + PANE_GAP).ceil() / target[3],
@@ -147,8 +147,9 @@ impl CockpitApp {
         let surface = self.surface();
         if let Some(id)=self.ui.runs.input_id(){return Some((surface,FocusTarget::PaneTerminal(id)));}
         match surface {
+            Surface::Remote if self.remote.as_ref().is_some_and(|r|r.ready)=>Some((surface,FocusTarget::CommandDock)),
             Surface::Workspace => Some((surface, self.ui.focus_target)),
-            Surface::Editor => Some((surface, FocusTarget::CommandDock)),
+            Surface::Palette | Surface::Editor => Some((surface, FocusTarget::CommandDock)),
             Surface::Git if self.ui.git_picker.as_ref().is_some_and(|p| !p.full) =>
                 Some((surface, FocusTarget::CommandDock)),
             Surface::Explorer if self.ui.explorer.query.is_some() || self.ui.explorer.dialog.as_ref().is_some_and(|d|d.kind==file_ops::Kind::Rename) =>
@@ -174,6 +175,7 @@ impl CockpitApp {
 
     pub(super) fn redraw(&mut self) {
         self.sync_ime();
+        if self.remote.is_some(){self.draw_remote();return;}
         if self.ui.window_focused && !self.ui.notices.open && self.ui.git_picker.is_none() && self.ui.picker.is_none() {
             self.ui.notices.read(self.layout.focused);
         }
@@ -261,6 +263,7 @@ impl CockpitApp {
         if let Some(tx)=self.start_model.take() {let _=tx.send(());}
     }
     pub(super) fn detach(&mut self) {
+        self.remote=None;
         self.finish_float(true);
         self.finish_resize(false);
         self.save_projects();

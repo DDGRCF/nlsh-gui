@@ -71,7 +71,7 @@ fn address(name: &str) -> Result<SocketAddr> {
     let tag = format!("{}{name}", prefix());
     Ok(SocketAddr::from_abstract_name(tag.as_bytes())?)
 }
-fn check_peer(stream: &UnixStream) -> Result<()> {
+pub(crate) fn check_peer(stream: &UnixStream) -> Result<()> {
     let mut cred = libc::ucred {
         pid: 0,
         uid: 0,

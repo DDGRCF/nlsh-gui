@@ -185,6 +185,13 @@ impl CockpitApp {
             _ if ctrl && ch.eq_ignore_ascii_case("p") => e.step(-1, data),
             _ if !searching && ch == "j" => e.step(1, data),
             _ if !searching && ch == "k" => e.step(-1, data),
+            _ if !searching && !repeat && ch == "." && !ctrl && !alt => {
+                e.hide_dotfiles = !e.hide_dotfiles;
+                e.marked.clear();
+                e.space_down=false;
+                self.ui.sidebar_scroll=0;
+                self.refresh_sidebar_if_needed(true);
+            }
             _ if !searching && ch == "/" && e.marked.is_empty() => e.search("", data),
             _ if !searching && ch.eq_ignore_ascii_case("y") && !repeat => {
                 let paths=e.targets(data);

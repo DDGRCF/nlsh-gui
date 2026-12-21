@@ -2,6 +2,8 @@ mod agents;
 mod workspace;
 mod commands;
 mod input;
+mod palette;
+mod remote;
 mod events;
 mod floating;
 mod window;
@@ -75,6 +77,9 @@ struct PaneRuntime {
 }
 
 enum AsyncResult {
+    Sessions(uuid::Uuid,Result<Vec<String>>),
+    Hosts(uuid::Uuid,Vec<String>),
+    Index(uuid::Uuid,Vec<PathBuf>),
     Topic(referent::Search),
     ModelLoaded(u64,bool),
     OpenError(String),
@@ -103,6 +108,7 @@ struct DragState {
 }
 
 pub struct CockpitApp {
+    remote:Option<crate::remote::client::SessionClient>,
     rt: Option<Runtime>,
     cfg: AppConfig,
     policy: Policy,
@@ -245,6 +251,7 @@ impl CockpitApp {
         appearance.apply(&mut atlas, &mut ui);
         ui.sync_sidebar_width();
         let mut app = Self {
+            remote:None,
             rt: Some(rt),
             cfg: args.cfg,
             model_failed: false,

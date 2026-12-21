@@ -2,7 +2,7 @@ mod overlays;
 mod dock;
 mod bars;
 mod zoom_tabs;
-mod layout_history;
+pub(crate) mod layout_history;
 use super::controller::shortcuts::Hints;
 use super::motion::{norm_to_rect, MotionState};
 use super::sidebar::{render_sidebar, ShellSidebarData};
@@ -105,6 +105,8 @@ pub enum HitTarget {
     Projects, ProjectRow(usize), ProjectEdit(&'static str),
     NoticeToggle, NoticeArea, NoticeMute, NoticeJump(PaneId),
     GitOpen, GitArea, GitDiff, GitRow(usize),
+    Hosts,
+    Palette(Option<usize>),
     SidebarToggle,
     SidebarRefresh,
     SidebarArea,
@@ -173,6 +175,7 @@ pub struct UiState {
     pub(crate) menu_help: Option<super::menu::Menu>,
     pub float_preview: Option<[f32; 4]>,
     pub window_maximized: bool,
+    pub(crate) palette: Option<super::palette::Palette>,
     pub model_available: bool,
     pub(crate) dock_result:Option<super::dock_status::ResultHint>,
     pub model_loading: bool,
@@ -220,12 +223,18 @@ impl UiState {
         self.sidebar_width_anim = if expanded { SIDEBAR_EXPANDED_W } else { SIDEBAR_SQUASHED_W };
     }
 
+    pub(crate) fn run_height(&self)->f32 {
+        if self.height>=590. && self.runs.pinned() { (self.height*0.42).clamp(304.,450.).round() } else {0.}
+    }
+    pub(crate) fn run_focused(&self)->bool {
+        self.runs.open && (!self.runs.passive || self.run_height()==0.)
+    }
     pub(super) fn dock_height(&self,mini:bool)->f32{
         if !self.model_available{0.}else if mini{DOCK_MINI_H}else{DOCK_H}
     }
 
     pub(super) fn dock_focused(&self) -> bool {
-        self.window_focused && !self.runs.open && self.settings.is_none() && self.projects.selected.is_none() && !self.explorer.active && !self.notices.open && self.picker.is_none() && self.git_picker.is_none() && matches!(self.focus_target, FocusTarget::CommandDock)
+        self.window_focused && !self.run_focused() && self.settings.is_none() && self.projects.selected.is_none() && !self.explorer.active && !self.notices.open && self.picker.is_none() && self.git_picker.is_none() && matches!(self.focus_target, FocusTarget::CommandDock)
     }
 }
 
@@ -250,6 +259,7 @@ impl Default for UiState {
             menu_help: None,
             float_preview: None,
             window_maximized:false,
+            palette: None,
             model_available: true,
             dock_result:None,
             model_loading: false,
@@ -397,6 +407,11 @@ pub(super) fn draw_agent_mark(layer:&mut DrawLayer,atlas:&mut GlyphAtlas,agent:A
 
 pub(super) fn session_title(r: &nlsh_layout::PaneRecord) -> Option<&str> {
     let title = r.display_title();
+    if r.agent == AgentKind::Shell && r.manual_title.is_none() && r.l2_title.is_none()
+        && (!r.command_running || matches!(title,"Shell 终端"|"新终端会话"|"常驻 Bash 终端"|"")) {
+        return std::path::Path::new(&r.cwd).file_name().and_then(|s|s.to_str())
+            .or_else(|| (!r.cwd.is_empty()).then_some(r.cwd.as_str()));
+    }
     let base = title.strip_suffix(" 会话").or_else(|| title.strip_suffix(" 终端")).unwrap_or(title);
     let redundant = base.eq_ignore_ascii_case(r.agent.as_str())
         || base.eq_ignore_ascii_case(friendly_agent_name(r.agent));
@@ -467,7 +482,7 @@ pub fn render_cockpit(
         target_sidebar_w
     };
     let draw_expanded = sidebar_w >= (SIDEBAR_SQUASHED_W + SIDEBAR_EXPANDED_W) * 0.45;
-    let ws = compute_workspace_rect(w, h, sidebar_w, dock_h);
+    let ws = compute_workspace_rect(w, h, sidebar_w, dock_h+ui.run_height());
     let [ws_x, ws_y, ws_w, ws_h] = ws;
     let sb_rect = [
         PANE_GAP,
@@ -489,7 +504,7 @@ pub fn render_cockpit(
     );
 
     // 3. BSP + Stack 多面板工作区（PTY 尺寸锁定终态矩形防闪烁；渲染坐标走平滑视觉插值）
-    let target_ws = compute_workspace_rect(w, h, target_sidebar_w, dock_h);
+    let target_ws = compute_workspace_rect(w, h, target_sidebar_w, dock_h+ui.run_height());
 
     let mut pane_grid_sizes = Vec::new();
     let mut pane_body_rects = Vec::new();
@@ -725,7 +740,10 @@ pub fn render_cockpit(
                 focus_t,
             ),
         );
-        if focus_t > 0.02 && (layout.zoomed.is_none() || position.is_some()) {
+        if let Some(r) = rec.filter(|r| r.agent.is_agent() && matches!(r.activity,AgentActivity::WaitingConfirm|AgentActivity::Error)) {
+            layer.push_rounded_rect(px+PANE_RADIUS,header_y,(pw-2.*PANE_RADIUS).max(1.),2.,1.,
+                rgba_hex(activity_color(r.activity),appear_t),0.,[0.;4]);
+        } else if focus_t > 0.02 && (layout.zoomed.is_none() || position.is_some()) {
             let ind_w = ((pw - PANE_RADIUS * 2.4).max(16.0)) * (0.45 + 0.55 * focus_t);
             layer.push_rounded_rect(
                 px + (pw - ind_w) * 0.5,
@@ -1041,7 +1059,7 @@ pub fn render_cockpit(
     }
 
     // 状态和确认操作与输入共用一行，不参与工作区尺寸计算。
-    let dock_y = h - dock_h;
+    let dock_y = h - dock_h - ui.run_height();
     let dock_ime = dock::render_command_dock(
         &mut draw,
         atlas,
@@ -1055,6 +1073,9 @@ pub fn render_cockpit(
         &mut hits,
     );
 
+    if ui.run_height()>0. {
+        super::controller::runner::render(&mut draw, atlas, ui, layout, &mut hits);
+    }
     let mut ime_cursor_rect = terminal_ime.unwrap_or(dock_ime);
     // 5. 浮层：+ Agent 菜单 / 快捷键速查
     overlays::render_overlays(
@@ -1108,12 +1129,16 @@ pub fn render_cockpit(
         hits.clear();
         super::settings::render(&mut draw, atlas, ui, &mut hits, editor);
     }
-    if ui.runs.open {
+    if ui.runs.open && ui.run_height()==0. {
         hits.clear();
         super::controller::runner::render(&mut draw, atlas, ui, layout, &mut hits);
     }
     super::sidebar::file_ops::render(&mut draw, atlas, ui, &mut hits, &mut ime_cursor_rect);
     super::menu::render(layout,&mut draw, atlas, ui, &mut hits);
+    if let Some(p)=&ui.palette {
+        hits.clear();
+        ime_cursor_rect=p.render(&mut draw,atlas,ui,&mut hits);
+    }
     CockpitLayoutOut {
         draw_list: draw,
         hits,

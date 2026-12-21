@@ -9,6 +9,9 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.remote.as_mut().is_some_and(|r|r.tick()) {
+            if let Some(w)=&self.window{w.request_redraw();}
+        }
         if self.window.is_some() { self.refresh_sidebar_if_needed(false); }
         // 静止窗口也需要触发空闲摘要、遥测与过期提示。
         if self.last_probe.elapsed() >= Duration::from_millis(500) && self.drain_pty_and_events() {
@@ -45,11 +48,8 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
         }
         let hovered = if self.ui.window_focused && self.surface() == Surface::Workspace
             && self.drag.is_none() && self.reorder.is_none() {
-            self.hits.iter().find_map(|h| match h.target {
-                HitTarget::LayoutHistory { redo }
-                    if crate::ui::cockpit::point_in_rect(self.ui.hover_pos, h.rect) => Some(redo),
-                _ => None,
-            })
+            self.hits.iter().filter(|h| crate::ui::cockpit::point_in_rect(self.ui.hover_pos,h.rect))
+                .find_map(|h|crate::ui::cockpit::layout_history::Tip::of(&h.target))
         } else { None };
         let (changed, due) = self.ui.history_hover.tick(hovered, Instant::now());
         if let Some(at) = due { next = next.min(at); }
@@ -81,7 +81,7 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                         tracing::warn!("恢复通知窗口失败 {e}");
                         return;
                     }
-                    self.jump_notice(id);
+                    if self.remote.is_none(){self.jump_notice(id);}
                 }
             }
             UserEvent::Wake => {
@@ -186,7 +186,9 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                     if state == ElementState::Pressed {
                         if let Some(pos) = self.ui.hover_pos {
                             if self.window_click(event_loop,pos){return;}
-                            self.handle_click(pos);
+                            if self.remote.is_some(){
+                                if pos.1<TOP_BAR_H && pos.0<=104.{self.leave_remote();}
+                            }else{self.handle_click(pos);}
                         }
                     } else {
                         self.finish_float(false);
@@ -208,19 +210,41 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                     }
                 }
             }
+            WindowEvent::MouseWheel{delta,..} if self.remote.is_some()=>{
+                let y=match delta {MouseScrollDelta::LineDelta(_,y)=>y, MouseScrollDelta::PixelDelta(p)=>p.y as f32};
+                self.remote.as_mut().unwrap().vt.scroll_lines(if y>0.{3}else{-3});
+                if let Some(w)=&self.window{w.request_redraw();}
+            }
+            WindowEvent::Ime(ime) if self.remote.is_some()=>{
+                if self.ime_target==self.input_target() && self.ime_target.is_some(){
+                    match ime{
+                        Ime::Commit(text)=>{self.ui.ime_preedit=None; self.remote.as_mut().unwrap().input(text.as_bytes());}
+                        Ime::Preedit(s,c)=>self.ui.ime_preedit=(!s.is_empty()).then_some((s,c)),
+                        _=>{}
+                    }
+                    if let Some(w)=&self.window{w.request_redraw();}
+                }
+            }
+            WindowEvent::MouseWheel {delta,..} if self.ui.palette.is_some()=>{
+                let y=match delta {MouseScrollDelta::LineDelta(_,y)=>y, MouseScrollDelta::PixelDelta(p)=>p.y as f32};
+                self.ui.palette.as_mut().unwrap().step(if y>0. {-1}else{1});
+                if let Some(w)=&self.window{w.request_redraw();}
+            }
             WindowEvent::MouseWheel { .. } | WindowEvent::Ime(_) if self.ui.menu_help.is_some() => {}
             WindowEvent::Ime(_) if self.ui.agent_menu_open => {}
-            WindowEvent::MouseWheel { delta, .. } if self.ui.runs.open => {
+            WindowEvent::MouseWheel { delta, .. } if self.ui.runs.open && (self.ui.run_height()==0. || self.ui.hover_pos.is_some_and(|(_,y)|y>=self.ui.height-self.ui.run_height())) => {
                 let d = match delta { MouseScrollDelta::LineDelta(_,y) => y, MouseScrollDelta::PixelDelta(p) => p.y as f32 };
+                let passive=self.ui.runs.passive;
                 if !self.scroll_run_console(if d>0. {3} else {-3}) {
                     self.run_action(runner::Action::Move(if d>0. {-1} else {1}));
+                    if passive {self.ui.runs.blur();}
                 }
                 if let Some(w)=&self.window { w.request_redraw(); }
             }
             WindowEvent::Ime(Ime::Commit(text)) if self.ui.runs.input_id().is_some() => {
                 self.write_run_input(text.as_bytes());
             }
-            WindowEvent::MouseWheel { .. } | WindowEvent::Ime(_) if self.ui.settings.is_some() || self.ui.runs.open => {}
+            WindowEvent::MouseWheel { .. } | WindowEvent::Ime(_) if self.ui.settings.is_some() || self.ui.run_focused() => {}
             WindowEvent::MouseWheel { delta, .. } => {
                 let lines = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y.round() as i32 * 3,
@@ -322,6 +346,14 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                 }
             }
             WindowEvent::Ime(_) if self.ime_target.is_none() || self.ime_target != self.input_target() => {}
+            WindowEvent::Ime(ime) if self.ui.palette.is_some()=>{
+                match ime {
+                    Ime::Commit(s)=>{self.ui.ime_preedit=None;self.ui.palette.as_mut().unwrap().type_text(&s);}
+                    Ime::Preedit(s,c)=>self.ui.ime_preedit=(!s.is_empty()).then_some((s,c)),
+                    _=>{}
+                }
+                if let Some(w)=&self.window{w.request_redraw();}
+            }
             WindowEvent::Ime(_) if self.ui.help_overlay_open
                 || self.ui.agent_menu_open || self.ui.settings.is_some() => {}
             WindowEvent::Ime(ime) if self.ui.projects.editor.is_some() => {
@@ -398,6 +430,11 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                     }
                     return;
                 }
+                if self.remote.is_some(){
+                    self.remote_key(&event);
+                    if let Some(w)=&self.window{w.request_redraw();}
+                    return;
+                }
                 if self.ui.explorer.dialog.is_some(){
                     self.file_dialog_key(&event.logical_key,event.repeat);
                     if let Some(w)=&self.window{w.request_redraw();}
@@ -446,6 +483,11 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                 if !quit && !matches!(key, Key::Named(NamedKey::Control | NamedKey::Shift)) {
                     self.quit_armed = None;
                 }
+                if self.ui.palette.is_some() {
+                    self.palette_key(key,event.repeat);
+                    if let Some(w)=&self.window{w.request_redraw();}
+                    return;
+                }
                 if self.run_console_key(&event) {
                     if let Some(w)=&self.window { w.request_redraw(); }
                     return;
@@ -462,7 +504,7 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                         if dismiss {return;}
                     }
                 }
-                if self.ui.runs.open {
+                if self.ui.run_focused() {
                     self.run_key(key, event.repeat);
                     if let Some(w)=&self.window { w.request_redraw(); }
                     return;
@@ -498,8 +540,18 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                     if let Some(w) = &self.window { w.request_redraw(); }
                     return;
                 }
+                if surface==Surface::Explorer && self.mods==ModifiersState::CONTROL && matches!(key, Key::Character(c) if c=="f") && self.ui.explorer.dialog.is_none() {
+                    if !event.repeat { self.open_palette(true); }
+                    if let Some(w)=&self.window {w.request_redraw();}
+                    return;
+                }
+                if surface==Surface::Workspace && self.mods==ModifiersState::ALT && matches!(key, Key::Character(c) if c=="o") {
+                    if !event.repeat{self.choose_host();}
+                    if let Some(w)=&self.window{w.request_redraw();}
+                    return;
+                }
                 if surface == Surface::Workspace && alt && !ctrl && matches!(key, Key::Character(c) if c.eq_ignore_ascii_case("r")) {
-                    if !event.repeat { self.run_action(if shift {runner::Action::Start} else {runner::Action::Open}); }
+                    if !event.repeat { self.run_action(if shift {runner::Action::Start} else if self.ui.runs.open {runner::Action::Cancel} else {runner::Action::Open}); }
                     if let Some(w)=&self.window { w.request_redraw(); }
                     return;
                 }
@@ -576,8 +628,7 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                         Key::Named(NamedKey::Space) => {
                             if event.repeat { return; }
                             if !self.model_enabled() {
-                                self.open_settings();
-                                if let Some(e)=&mut self.ui.settings{e.row=5;}
+                                self.open_palette(false);
                                 if let Some(w)=&self.window{w.request_redraw();}
                                 return;
                             }
