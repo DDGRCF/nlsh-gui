@@ -336,6 +336,7 @@ impl MotionState {
         ws: [f32; 4],
     ) -> bool {
         if !self.enabled {
+            self.last_workspace=Some(ws);
             return false;
         }
         let mut active = false;

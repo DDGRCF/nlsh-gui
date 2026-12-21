@@ -217,7 +217,7 @@ impl CockpitApp {
             })
             .collect();
         json!({"project":self.ui.projects.current,"panes":panes,"zoomed":self.layout.zoomed.map(|id|id.to_string()),
-            "sidebar":self.ui.sidebar_expanded,"layout":self.layout.root})
+            "sidebar":self.ui.sidebar_expanded,"layout":self.layout.root,"floating":self.layout.floating})
     }
     pub(in crate::ui::controller) fn feedback_begin(&mut self, input: &str) {
         if !self.appearance.collect_feedback || self.feedback.pending.is_some() {

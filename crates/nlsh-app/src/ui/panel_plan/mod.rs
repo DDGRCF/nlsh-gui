@@ -161,7 +161,7 @@ fn opens_existing(t: &str) -> bool {
 
 mod local;
 use local::{bind_quotes, clauses};
-pub(super) use local::{contextual, local};
+pub(super) use local::{contextual, floating_request, local};
 
 // Qwen supplies the ordered actions. Validate their references and privileges
 // against the same snapshot without inferring steps from punctuation.
@@ -216,7 +216,7 @@ fn ground(
                         UiOp::Close
                             | UiOp::Hide
                             | UiOp::Focus
-                            | UiOp::Zoom
+                            | UiOp::Float | UiOp::Tile | UiOp::Zoom
                             | UiOp::Show
                             | UiOp::Dock
                     )

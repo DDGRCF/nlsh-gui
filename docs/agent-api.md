@@ -140,3 +140,19 @@ Qwen 只负责选择来源面板和接手方。宿主校验目标注册信息、
 ### 布局与堆叠
 
 UI 的 op 可用 `spiral`、`main_stack`、`grid`、`columns`、`rows` 重排当前工程。按组排列，组内会话保留。SPAWN 的 split 同时省略 dir、region 和 target 时采用递进分屏。指定方向时默认相对当前面板。state 的 panes 中，stack 为 null 或包含 index、count 和 active 的对象。index 从零开始，active 是展开页面的编号。最大化时只展示当前面板，恢复后可查看原堆叠。
+
+### 悬浮面板
+
+通过 `state` 查看每个面板的 `floating`、`hidden` 和 `rect`。悬浮层收起时，悬浮面板仍然存在，`hidden` 为 true，`rect` 为 null。用 `focus` 可以找回并置顶。
+
+以下请求预演将 p2 悬浮在右下角。省略 `region` 会复用上次的位置。实际执行时用 `apply` 并带上最新 `revision`。
+
+```json
+{"op":"preview","steps":[{"act":"UI","op":"float","pane":"p2","region":"bottom_right"}]}
+```
+
+使用 `tile` 放回原位。需要指定停靠方向时用 `dock` 和 `region`。悬浮状态下 `resize` 调整浮窗尺寸，底下的分屏比例保持不变。
+
+```json
+{"op":"preview","steps":[{"act":"UI","op":"tile","pane":"p2"}]}
+```

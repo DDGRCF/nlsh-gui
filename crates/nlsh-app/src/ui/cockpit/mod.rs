@@ -21,21 +21,17 @@ use std::path::PathBuf;
 pub enum AgentLaunchPlacement {
     #[default]
     Auto,
-    Current,
-    SplitRight,
-    SplitDown,
     Stack,
+    Floating,
 }
 
 impl AgentLaunchPlacement {
-    pub(super) const MODES: [Self; 5] = [Self::Auto, Self::SplitRight, Self::SplitDown, Self::Stack, Self::Current];
+    pub(super) const MODES: [Self; 3] = [Self::Auto, Self::Stack, Self::Floating];
     pub fn label(self) -> &'static str {
         match self {
             Self::Auto => "自动",
-            Self::Current => "原地",
-            Self::SplitRight => "右侧",
-            Self::SplitDown => "下方",
             Self::Stack => "堆叠",
+            Self::Floating => "悬浮",
         }
     }
 }
@@ -126,6 +122,8 @@ pub enum HitTarget {
     HelpOverlay,
     StackTab(PaneId),
     PaneZoom(PaneId),
+    PaneFloat(PaneId),
+    FloatResize(PaneId, i8, i8),
     PaneSplitRight(PaneId),
     PaneClose(PaneId),
     PaneBody(PaneId),
@@ -173,6 +171,7 @@ pub struct UiState {
     pub inferring: bool,
     pub(crate) menu_motion: super::menu::Motion,
     pub(crate) menu_help: Option<super::menu::Menu>,
+    pub float_preview: Option<[f32; 4]>,
     pub window_maximized: bool,
     pub model_available: bool,
     pub(crate) dock_result:Option<super::dock_status::ResultHint>,
@@ -249,6 +248,7 @@ impl Default for UiState {
             inferring: false,
             menu_motion: Default::default(),
             menu_help: None,
+            float_preview: None,
             window_maximized:false,
             model_available: true,
             dock_result:None,
@@ -587,12 +587,23 @@ pub fn render_cockpit(
             (*pane_id, vis, is_focused)
         })
         .collect();
-    pane_render_items.sort_by_key(|(_, vis, is_focused)| (vis.z_boost > 0.01, *is_focused));
+    pane_render_items.sort_by_key(|(id, vis, focused)| {
+        if layout.floating.active(*id) { (true, false, false) }
+        else { (false, vis.z_boost > 0.01, *focused) }
+    });
+    let mut over_float = false;
+    let mut divider_index = None;
 
     let mut terminal_ime = None;
     for (pane_id, vis, is_focused) in pane_render_items {
         if is_focused && ui.motion.lifted.is_some() { continue; }
         let [px, py, pw, ph] = vis.rect;
+        let floating = layout.floating.active(pane_id) && layout.zoomed.is_none();
+        if floating {
+            divider_index.get_or_insert(hits.len());
+            over_float |= point_in_rect(ui.hover_pos, vis.rect);
+            hits.push(HitRegion { rect: vis.rect, target: HitTarget::PaneBody(pane_id) });
+        }
         let focus_t = vis.focus_t;
         let appear_t = vis.appear_t;
         let slide_y = vis.stack_slide_y.clamp(-term_pad_y, term_pad_y);
@@ -604,6 +615,9 @@ pub fn render_cockpit(
         // 面板底板：聚焦面板清晰边缘高亮 + 紧致外光晕 + Swap/Zoom Z轴悬浮投影
         {
             let bg_layer = draw.add_layer(None);
+            if floating {
+                bg_layer.push_shadow(px, py, pw, ph, PANE_RADIUS, 18., rgba_hex(0, 0.5));
+            }
             if vis.z_boost > 0.01 {
                 bg_layer.push_shadow(
                     px,
@@ -749,6 +763,7 @@ pub fn render_cockpit(
                 header_y,
                 right_edge,
                 layout.zoomed == Some(pane_id),
+                layout.floating.active(pane_id),
                 ui.hover_pos,
                 &mut hits,
             );
@@ -954,6 +969,17 @@ pub fn render_cockpit(
 
 
         }
+        if floating {
+            for (ex, ey) in [(-1,0),(1,0),(0,-1),(0,1),(-1,-1),(1,-1),(-1,1),(1,1)] {
+                let size = if ex * ey == 0 { 5. } else { 11. };
+                let x = if ex > 0 { px + pw - size } else { px };
+                let y = if ey > 0 { py + ph - size } else { py };
+                hits.push(HitRegion {
+                    rect: [x, y, if ex == 0 { pw } else { size }, if ey == 0 { ph } else { size }],
+                    target: HitTarget::FloatResize(pane_id, ex, ey),
+                });
+            }
+        }
     }
 
     if let Some([x, y, w, h]) = ui.motion.lifted {
@@ -976,7 +1002,7 @@ pub fn render_cockpit(
                 Axis::Vertical => [(sx + sw * div.ratio).round() - PANE_GAP * 0.5, sy, PANE_GAP, sh],
                 Axis::Horizontal => [sx, (sy + sh * div.ratio).round() - PANE_GAP * 0.5, sw, PANE_GAP],
             };
-            if ui.dragging_divider || point_in_rect(ui.hover_pos, div_r) {
+            if ui.dragging_divider || (!over_float && point_in_rect(ui.hover_pos, div_r)) {
                 match div.axis {
                     Axis::Vertical => {
                         div_layer.push_rect(
@@ -998,7 +1024,7 @@ pub fn render_cockpit(
                     }
                 }
             }
-            hits.push(HitRegion {
+            hits.insert(divider_index.unwrap_or(hits.len()), HitRegion {
                 rect: div_r,
                 target: HitTarget::Divider {
                     path: div.path.clone(),
@@ -1007,6 +1033,11 @@ pub fn render_cockpit(
                 },
             });
         }
+    }
+
+    if let Some([x, y, w, h]) = ui.float_preview {
+        draw.add_layer(None).push_rounded_rect(x, y, w, h, PANE_RADIUS,
+            rgba_hex(ACCENT_PRIMARY, 0.12), 1.5, rgba_hex(ACCENT_PRIMARY, 0.85));
     }
 
     // 状态和确认操作与输入共用一行，不参与工作区尺寸计算。

@@ -504,3 +504,17 @@ fn stress_layout_transitions() {
         }
     }
 }
+
+#[test]
+fn float_named_pane_and_return() {
+    let (mut tree, reg) = scene();
+    let before = tree.all_rects();
+    run("把 Codex 悬浮起来放到右下角", &mut tree, &reg).unwrap();
+    let r = tree.floating.bounds(PaneId(1)).unwrap();
+    assert_eq!((r.x + r.w, r.y + r.h), (1., 1.));
+    run("取消悬浮", &mut tree, &reg).unwrap();
+    assert_eq!(tree.all_rects(), before);
+    run("把 Pi 悬浮起来，然后放大", &mut tree, &reg).unwrap();
+    assert_eq!(tree.zoomed, Some(PaneId(2)));
+    assert!(tree.floating.active(PaneId(2)));
+}

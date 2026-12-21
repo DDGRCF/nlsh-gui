@@ -161,10 +161,12 @@ fn render_cockpit_produces_hits_for_actions_and_agent_menu() {
     let out = render_cockpit(&mut atlas, &layout, &registry, &grids, &telemetry, &ui, 1000);
     assert!(out.hits.iter().any(|h| matches!(h.target, HitTarget::HelpToggle)));
     assert!(out.hits.iter().any(|h| matches!(h.target, HitTarget::PaneClose(_))));
-    assert!(out
-        .hits
-        .iter()
-        .any(|h| matches!(h.target, HitTarget::AgentPlacementMode(AgentLaunchPlacement::Current))));
+    let modes: Vec<_> = out.hits.iter().filter_map(|hit| match hit.target {
+        HitTarget::AgentPlacementMode(mode) => Some(mode.label()),
+        _ => None,
+    }).collect();
+    assert_eq!(modes, ["自动", "堆叠", "悬浮"]);
+    assert_eq!(ui.agent_placement, AgentLaunchPlacement::Auto);
     assert_eq!(out.pane_body_rects.len(), 2);
 }
 

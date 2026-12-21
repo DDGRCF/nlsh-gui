@@ -118,36 +118,19 @@ impl CockpitApp {
             .map(|r| PathBuf::from(&r.cwd))
             .unwrap_or_else(|| self.cwd.clone());
         let cmd = self.with_pi_binding(build_agent_launch_cmd(agent, None, None, ""));
-        let placement = std::mem::replace(&mut self.ui.agent_placement, AgentLaunchPlacement::Auto);
-        let result = match placement {
-            AgentLaunchPlacement::Auto => self
-                .spawn_pane_with(SpawnLayout::Split, None, None, None, agent, &cwd, &cmd)
-                .map(|_| ()),
-            AgentLaunchPlacement::Current if agent == AgentKind::Shell => {
-                let idle = self.registry.get(id).is_some_and(|r| !r.is_busy_interactive()
-                    && !r.command_running && !r.pid.is_some_and(nlsh_telemetry::proc_bind::foreground_command));
-                if idle {
-                    Ok(())
-                } else {
-                    self.spawn_pane_with(SpawnLayout::Stack, None, None, Some(id), agent, &cwd, &cmd)
-                        .map(|_| ())
+        let placement = std::mem::take(&mut self.ui.agent_placement);
+        let result = self.spawn_placed(agent, &cwd, &cmd, |tree| match placement {
+            AgentLaunchPlacement::Auto => tree.apply_spawn(SpawnLayout::Split, None, None, None),
+            AgentLaunchPlacement::Stack => {
+                if tree.floating.active(id) {
+                    tree.set_floating(id, false, None);
                 }
+                tree.apply_spawn(SpawnLayout::Stack, None, None, Some(id))
             }
-            AgentLaunchPlacement::Current => {
-                self.spawn_in_current_pane(id, agent, &cwd, &cmd, "")
-            }
-            _ => {
-                let (layout, dir) = match placement {
-                    AgentLaunchPlacement::Stack => (SpawnLayout::Stack, None),
-                    AgentLaunchPlacement::SplitDown => (SpawnLayout::Split, Some(Dir::Down)),
-                    _ => (SpawnLayout::Split, Some(Dir::Right)),
-                };
-                self.spawn_pane_with(layout, dir, None, Some(id), agent, &cwd, &cmd)
-                    .map(|_| ())
-            }
-        };
+            AgentLaunchPlacement::Floating => tree.spawn_floating(),
+        });
         match result {
-            Ok(()) => self.activate_terminal(),
+            Ok(_) => self.activate_terminal(),
             Err(e) => self.show_toast(&format!("启动失败 {e}"), 0xF85149),
         }
     }
@@ -218,6 +201,14 @@ impl CockpitApp {
         if alt && !ctrl && !shift && matches!(self.ui.focus_target, FocusTarget::PaneTerminal(_)) {
             if let Key::Character(c) = key {
                 match c.to_ascii_lowercase().as_str() {
+                    "f" => if !event.repeat {self.toggle_float(self.layout.focused);},
+                    "v" => if !event.repeat {
+                        let before=self.layout.clone();
+                        if self.layout.toggle_float_layer(){
+                            self.layout.commit_layout(&before,"切换悬浮层");
+                            self.activate_terminal();
+                        }else{self.show_toast("需要至少一个平铺面板和一个悬浮面板",0x8B949E);}
+                    },
                     "t" => {
                         if !event.repeat {
                             self.toggle_launcher();

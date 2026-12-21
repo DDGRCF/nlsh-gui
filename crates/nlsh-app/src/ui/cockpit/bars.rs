@@ -305,6 +305,7 @@ pub(super) fn render_pane_header_actions(
     cur_y: f32,
     mut right_edge: f32,
     is_zoomed: bool,
+    floating: bool,
     hover_pos: Option<(f32, f32)>,
     hits: &mut Vec<HitRegion>,
 ) -> f32 {
@@ -435,8 +436,20 @@ pub(super) fn render_pane_header_actions(
             rect: r,
             target: HitTarget::PaneZoom(pane_id),
         });
-        right_edge -= 8.0;
     }
 
-    right_edge
+    right_edge -= btn_sz + 3.;
+    let rect = [right_edge, btn_y, btn_sz, btn_sz];
+    let hover = point_in_rect(hover_pos, rect);
+    let color = if floating { ACCENT_PRIMARY } else if hover { TEXT_PRIMARY } else { TEXT_MUTED };
+    if hover {
+        layer.push_rounded_rect(right_edge, btn_y, btn_sz, btn_sz, 5.,
+            rgba_hex(BG_HOVER, 0.8), 0., [0.; 4]);
+    }
+    for (dx, dy) in [(4., 8.), (8., 4.)] {
+        layer.push_rounded_rect(right_edge + dx, btn_y + dy, 9., 8., 1.5,
+            rgba_hex(BG_L2, 1.), 1., rgba_hex(color, if hover || floating { 1. } else { 0.72 }));
+    }
+    hits.push(HitRegion { rect, target: HitTarget::PaneFloat(pane_id) });
+    right_edge - 8.
 }

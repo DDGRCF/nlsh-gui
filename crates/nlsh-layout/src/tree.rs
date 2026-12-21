@@ -52,6 +52,8 @@ pub struct UiOutcome {
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct LayoutTree {
     pub root: LayoutNode,
+    #[serde(default)]
+    pub floating: crate::FloatingLayer,
     pub focused: PaneId,
     pub zoomed: Option<PaneId>,
     pub hidden: Vec<PaneId>,
@@ -77,6 +79,7 @@ impl LayoutTree {
     pub fn new() -> Self {
         Self {
             root: LayoutNode::Leaf(PaneId(1)),
+            floating: Default::default(),
             focused: PaneId(1),
             zoomed: None,
             hidden: vec![],
@@ -95,7 +98,12 @@ impl LayoutTree {
         id
     }
 
-    fn focus(&mut self, pane: PaneId) {
+    pub(crate) fn focus(&mut self, pane: PaneId) {
+        if self.floating.active(pane) {
+            self.floating.raise(pane);
+        } else {
+            activate_in_stack(&mut self.root, pane);
+        }
         if self.focused != pane {
             self.history.retain(|&id| id != self.focused && id != pane);
             self.history.push(self.focused);
@@ -111,6 +119,14 @@ impl LayoutTree {
     // Manual close, hide, and PTY exit share the same return target.
     fn focus_after_removal(&mut self, removed: PaneId) {
         self.history.retain(|&id| id != removed);
+        if !self.hidden.contains(&removed) {
+            self.floating.retain(|id| id != removed);
+        }
+        if !has_tile(&self.root, &self.floating)
+            || self.floating.iter().all(|(id, _)| self.hidden.contains(&id))
+        {
+            self.floating.concealed = false;
+        }
         self.reapply_preset();
         if self.focused != removed {
             return;
@@ -121,8 +137,9 @@ impl LayoutTree {
             .or_else(|| self.history.iter().rev().copied().find(|&id| node_contains(&self.root, id)))
             .unwrap_or_else(|| self.snapshot().visible_panes[0].0);
         self.history.retain(|&id| id != destination);
-        activate_in_stack(&mut self.root, destination);
+        if !self.floating.active(destination) { activate_in_stack(&mut self.root, destination); }
         self.focused = destination;
+        self.floating.raise(destination);
         self.previous = self.hidden.contains(&removed).then_some(removed);
     }
 
@@ -144,7 +161,18 @@ impl LayoutTree {
     pub fn unzoomed_snapshot(&self) -> LayoutSnapshot {
         let mut snap = LayoutSnapshot::default();
         let mut path = Vec::new();
-        walk_rect(&self.root, NormalizedRect::full(), &mut path, &mut snap);
+        walk_rect(&self.root, NormalizedRect::full(), &mut path, &mut snap, &self.floating);
+        if !self.floating.concealed {
+            for (id, mut r) in self.floating.iter().filter(|(id, _)| !self.hidden.contains(id)) {
+                // A small viewport must not overwrite the saved position on a larger one.
+                r.w = r.w.max(self.min_tile[0]).min(1.);
+                r.h = r.h.max(self.min_tile[1]).min(1.);
+                r.x = r.x.min(1. - r.w);
+                r.y = r.y.min(1. - r.h);
+                snap.visible_panes.push((id, r));
+                snap.all_rects.insert(id, r);
+            }
+        }
         snap
     }
 
@@ -170,7 +198,7 @@ impl LayoutTree {
         let rects = self.all_rects();
         rects
             .into_iter()
-            .filter(|(id, _)| Some(*id) != exclude)
+            .filter(|(id, _)| Some(*id) != exclude && !self.floating.active(*id))
             .min_by(|(id_a, ra), (id_b, rb)| {
                 ra.distance_sq(tx, ty)
                     .total_cmp(&rb.distance_sq(tx, ty))
@@ -219,12 +247,21 @@ impl LayoutTree {
             let snap = self.unzoomed_snapshot();
             // With a preset all groups may shrink. A custom split only affects its own branch.
             if snap.visible_panes.iter().any(|(pid, r)| {
-                (self.preset.is_some() || *pid == id) && (r.w < w || r.h < h)
+                !self.floating.active(*pid) && (self.preset.is_some() || *pid == id) && (r.w < w || r.h < h)
             }) {
                 self.root = old;
                 stack_pane_into(&mut self.root, anchor, id);
             }
         }
+    }
+
+    /// Reserve a docking slot without rebalancing the visible preset.
+    pub fn spawn_floating(&mut self) -> PaneId {
+        let (anchor, dir) = self.auto_split();
+        let id = self.alloc_id();
+        split_pane(&mut self.root, anchor, id, dir.axis(), true);
+        self.set_floating(id, true, None);
+        id
     }
 
     pub fn apply_spawn(
@@ -242,7 +279,6 @@ impl LayoutTree {
                 let pane = target
                     .filter(|t| self.contains(*t))
                     .unwrap_or(self.focused);
-                activate_in_stack(&mut self.root, pane);
                 self.focus(pane);
                 if self.zoomed.is_some() {
                     self.zoomed = Some(pane);
@@ -320,7 +356,7 @@ impl LayoutTree {
         let was_zoomed = self.zoomed.is_some();
         // Global operations (notably Unzoom) must leave hidden sessions alone.
         if self.hidden.contains(&pane) && matches!(op,
-            UiOp::Focus | UiOp::Show | UiOp::Zoom | UiOp::Split |
+            UiOp::Float | UiOp::Tile | UiOp::Focus | UiOp::Show | UiOp::Zoom | UiOp::Split |
             UiOp::Resize | UiOp::Dock | UiOp::Stack | UiOp::Swap)
         {
             self.reveal(pane);
@@ -340,6 +376,14 @@ impl LayoutTree {
                 });
                 Ok(UiOutcome {summary:"已重新排列面板".into(),spawned:None,closed:None})
             }
+            UiOp::Float | UiOp::Tile => {
+                self.set_floating(pane, op == UiOp::Float, region);
+                Ok(UiOutcome {
+                    summary: if op == UiOp::Float { "已悬浮" } else { "已放回布局" }.into(),
+                    spawned: None,
+                    closed: None,
+                })
+            }
             UiOp::Hide => {
                 if !self.hidden.contains(&pane) {
                     if !remove_pane(&mut self.root, pane) {bail!("需保留一个可见面板");}
@@ -349,7 +393,6 @@ impl LayoutTree {
                 Ok(UiOutcome {summary:format!("已隐藏 {pane}，任务继续运行"),spawned:None,closed:None})
             }
             UiOp::Focus | UiOp::Show => {
-                activate_in_stack(&mut self.root, pane);
                 self.focus(pane);
                 if was_zoomed {
                     self.zoomed = Some(pane);
@@ -361,7 +404,6 @@ impl LayoutTree {
                 })
             }
             UiOp::Zoom => {
-                activate_in_stack(&mut self.root, pane);
                 self.focus(pane);
                 self.zoomed = Some(pane);
                 Ok(UiOutcome {
@@ -427,6 +469,17 @@ impl LayoutTree {
                     Dir::V => Axis::Horizontal,
                     _ => d.axis(),
                 };
+                if let Some(mut r) = self.floating.bounds(pane) {
+                    let size = if axis == Axis::Vertical { &mut r.w } else { &mut r.h };
+                    *size = match st {
+                        Step::Larger => *size + 0.05,
+                        Step::Smaller => *size - 0.05,
+                        Step::Equal => 0.5,
+                    };
+                    self.floating.set(pane, r);
+                    self.focus(pane);
+                    return Ok(UiOutcome { summary: format!("调整悬浮面板 {pane} 尺寸"), spawned: None, closed: None });
+                }
                 if !resize_pane(&mut self.root, pane, axis, st) {
                     // 若没有同轴父分割，回退到任意最近祖先分割
                     let fallback = match axis {
@@ -446,17 +499,15 @@ impl LayoutTree {
             }
             UiOp::Dock => {
                 let reg = region.ok_or_else(|| anyhow::anyhow!("dock 缺少 region"))?;
-                if self.pane_count()-self.hidden.len() <= 1 {
+                let Some(anchor) = self.nearest_pane(reg, Some(pane)) else {
+                    self.set_floating(pane, false, None);
                     return Ok(UiOutcome {
-                        summary: format!("仅单面板，无需停靠 {pane}"),
+                        summary: format!("已平铺 {pane}"),
                         spawned: None,
                         closed: None,
                     });
-                }
-                self.zoomed = None;
-                let anchor = self
-                    .nearest_pane(reg, Some(pane))
-                    .ok_or_else(|| anyhow::anyhow!("未找到可停靠目标区域"))?;
+                };
+                self.set_floating(pane, false, None);
                 self.custom_layout();
                 remove_pane(&mut self.root, pane);
                 let (axis, new_second) = reg.split_side();
@@ -474,9 +525,9 @@ impl LayoutTree {
                     .filter(|t| *t != pane && self.contains(*t))
                     .or_else(|| region.and_then(|r| self.nearest_pane(r, Some(pane))))
                     .ok_or_else(|| anyhow::anyhow!("未找到可堆叠的目标面板"))?;
+                self.set_floating(pane, false, None);
                 // 如果已在同一个 Stack 中则直接激活
                 if in_same_stack(&self.root, pane, anchor) {
-                    activate_in_stack(&mut self.root, pane);
                     self.focus(pane);
                     return Ok(UiOutcome {
                         summary: format!("{pane} 已在目标堆叠容器中"),
@@ -555,10 +606,12 @@ impl LayoutTree {
     }
 
     pub fn cycle_stack_tab(&mut self, container_pane: PaneId, next_idx: usize) -> Option<PaneId> {
-        let switched = set_stack_idx(&mut self.root, container_pane, next_idx)?;
-        self.focus(switched);
-        if self.zoomed.is_some() { self.zoomed = Some(switched); }
-        Some(switched)
+        let tabs = self.unzoomed_snapshot().stack_bars.into_iter()
+            .find(|s| s.panes.contains(&container_pane))?;
+        let id = *tabs.panes.get(next_idx)?;
+        self.focus(id);
+        if self.zoomed.is_some() { self.zoomed = Some(id); }
+        Some(id)
     }
 }
 
@@ -593,23 +646,50 @@ fn in_same_stack(node: &LayoutNode, a: PaneId, b: PaneId) -> bool {
     }
 }
 
+fn has_tile(node: &LayoutNode, layer: &crate::FloatingLayer) -> bool {
+    match node {
+        LayoutNode::Leaf(id) => !layer.active(*id),
+        LayoutNode::Stack { panes, .. } => panes.iter().any(|p| !layer.active(*p)),
+        LayoutNode::Split { first, second, .. } => {
+            has_tile(first, layer) || has_tile(second, layer)
+        }
+    }
+}
 fn walk_rect(
     node: &LayoutNode,
     rect: NormalizedRect,
     path: &mut Vec<bool>,
     snap: &mut LayoutSnapshot,
+    layer: &crate::FloatingLayer,
 ) {
     match node {
         LayoutNode::Leaf(id) => {
+            if layer.active(*id) {
+                return;
+            }
             snap.visible_panes.push((*id, rect));
             snap.all_rects.insert(*id, rect);
         }
         LayoutNode::Stack { panes, active_idx } => {
+            let active = panes.get(*active_idx);
+            let filtered: Vec<_> = panes
+                .iter()
+                .copied()
+                .filter(|id| !layer.active(*id))
+                .collect();
+            let panes = &filtered;
             for id in panes {
                 snap.all_rects.insert(*id, rect);
             }
             if !panes.is_empty() {
-                let idx = (*active_idx).min(panes.len() - 1);
+                let idx = panes
+                    .iter()
+                    .position(|p| Some(p) == active)
+                    .unwrap_or_else(|| (*active_idx).min(panes.len() - 1));
+                if panes.len() == 1 {
+                    snap.visible_panes.push((panes[0], rect));
+                    return;
+                }
                 snap.visible_panes.push((panes[idx], rect));
                 snap.stack_bars.push(StackBarInfo {
                     container_rect: rect,
@@ -624,6 +704,17 @@ fn walk_rect(
             first,
             second,
         } => {
+            if layer.iter().next().is_some() {
+                let (a, b) = (has_tile(first, layer), has_tile(second, layer));
+                if !a || !b {
+                    if a || b {
+                        path.push(b);
+                        walk_rect(if a { first } else { second }, rect, path, snap, layer);
+                        path.pop();
+                    }
+                    return;
+                }
+            }
             let r = ratio.clamp(0.15, 0.85);
             snap.dividers.push(DividerInfo {
                 path: path.clone(),
@@ -662,10 +753,10 @@ fn walk_rect(
                 ),
             };
             path.push(false);
-            walk_rect(first, r1, path, snap);
+            walk_rect(first, r1, path, snap, layer);
             path.pop();
             path.push(true);
-            walk_rect(second, r2, path, snap);
+            walk_rect(second, r2, path, snap, layer);
             path.pop();
         }
     }
@@ -893,21 +984,6 @@ fn set_ratio_at_path(node: &mut LayoutNode, path: &[bool], ratio: f32) -> bool {
     }
 }
 
-fn set_stack_idx(node: &mut LayoutNode, member: PaneId, idx: usize) -> Option<PaneId> {
-    match node {
-        LayoutNode::Stack { panes, active_idx } if panes.contains(&member) => {
-            if panes.is_empty() {
-                return None;
-            }
-            *active_idx = idx.min(panes.len() - 1);
-            Some(panes[*active_idx])
-        }
-        LayoutNode::Split { first, second, .. } => {
-            set_stack_idx(first, member, idx).or_else(|| set_stack_idx(second, member, idx))
-        }
-        _ => None,
-    }
-}
 
 #[cfg(test)]
 mod tests {

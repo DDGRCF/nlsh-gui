@@ -88,10 +88,21 @@ impl CockpitApp {
         } else {
             layout
         };
-        anyhow::ensure!(self.layout.pane_count() < 32, "工程面板已满");
         anyhow::ensure!(target.is_none_or(|id| self.layout.contains(id)), "目标面板已关闭");
+        self.spawn_placed(agent, cwd, launch_cmd, |tree| tree.apply_spawn(layout, dir, region, target))
+    }
+
+    // Place before starting the PTY so the first frame and undo both see one creation.
+    pub(in crate::ui::controller) fn spawn_placed(
+        &mut self,
+        agent: AgentKind,
+        cwd: &Path,
+        launch_cmd: &str,
+        place: impl FnOnce(&mut LayoutTree) -> PaneId,
+    ) -> Result<PaneId> {
+        anyhow::ensure!(self.layout.pane_count() < 32, "工程面板已满");
         let before = self.layout.clone();
-        let new_id = self.layout.apply_spawn(layout, dir, region, target);
+        let new_id = place(&mut self.layout);
         if let Err(e) = self.init_pane_runtime(new_id, agent, cwd, launch_cmd) {
             self.layout = before;
             return Err(e);

@@ -1,3 +1,5 @@
+mod floating;
+pub use floating::FloatingLayer;
 mod history;
 mod presets;
 pub use presets::Preset;

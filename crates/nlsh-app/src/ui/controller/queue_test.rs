@@ -53,6 +53,14 @@ fn rapid_dock_submissions() {
     submit(&mut app, "右边分屏");
     submit(&mut app, "再往下分屏");
     assert_eq!(app.panes.len(), 3);
+    // Exercise the model-enabled route without contacting an inference service.
+    app.cfg.inference_port = Some(1);
+    assert!(app.model_enabled());
+    submit(&mut app, "把 p3 悬浮起来放到右下角");
+    assert!(!app.ui.inferring && app.layout.floating.active(PaneId(3)));
+    submit(&mut app, "取消悬浮");
+    assert!(!app.ui.inferring && !app.layout.floating.active(PaneId(3)));
+    app.cfg.inference_port = None;
     let toggle = Key::Character("p".into());
     assert!(app.picker_key(&toggle, true, false));
     assert_eq!(app.ui.picker.as_ref().and_then(|p| p.selected()), Some(PaneId(3)));

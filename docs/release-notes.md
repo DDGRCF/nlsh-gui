@@ -1,14 +1,15 @@
-## 运行任务，保留当前布局
+## 悬浮面板与新建菜单
 
-- 按 `Alt+R` 打开运行中心。Launch 和 Task 在弹窗内的终端执行，收起弹窗后任务继续运行，原有分屏保持不变。按 `Tab` 输入，按 `Esc` 回到列表。
-- 运行结果显示退出码和耗时。非零退出码标为失败，手动停止单独显示。退出码为 0 时，常见警告标记或日志写入失败会触发警告提示。
-- Launch 可通过 `preLaunchTask` 和 `postDebugTask` 调用任务。Task 的 `dependsOn` 只引用其他任务，循环依赖会在执行前显示具体路径。
-- `Alt+A` 新建面板时，图标与名称左对齐，额度在右侧。工程、面板切换、通知和设置界面也精简了重复信息。
+- 按 `Alt+F` 将当前终端悬浮在工作区上方，相邻分屏自动填满空位。再次按下可放回原位。堆叠里只提起当前页。
+- 拖动标题栏移动面板，拖边框或四角调整大小。拖到工作区边缘可预览放回位置。按 `Esc` 取消拖动，按 `Alt+U` 撤销布局改动。
+- 按 `Alt+V` 暂时收起或显示整个悬浮层。工程会记住浮窗的位置和大小。全部面板都已悬浮时，先放回一个再收起其余面板。
+- 按 `Alt+A` 新建 Shell 或 Agent。用 `h/l` 在「自动」「堆叠」「悬浮」之间切换，默认选择「自动」。`Alt+T` 直达堆叠。
+- 指令栏支持“把 Codex 悬浮起来放到右下角”和“取消悬浮”。Agent 接口新增 `float` 和 `tile`，支持预演。
 
-[运行中心截图](https://github.com/DDGRCF/nlsh-gui/blob/v0.1.2/docs/media/run.png) · [配置示例](https://github.com/DDGRCF/nlsh-gui/blob/v0.1.2/docs/usage.md#任务与启动配置的依赖)
+[操作演示](https://raw.githubusercontent.com/DDGRCF/nlsh-gui/v0.1.3/docs/media/floating.mp4) · [新建菜单截图](https://github.com/DDGRCF/nlsh-gui/blob/v0.1.3/docs/media/launcher.png) · [操作手册](https://github.com/DDGRCF/nlsh-gui/blob/v0.1.3/docs/usage.md#悬浮面板)
 
 ## 安装和更新
 
-适用于 Ubuntu 24.04 和 Fedora 43 的 x86_64 桌面。已有 v0.1.1 的用户执行 `nlsh-gui-update` 即可升级。已打开的会话继续运行原版本，使用 `nlsh-gui --session preview-012` 可在新会话体验新版。
+适用于 Ubuntu 24.04 和 Fedora 43 的 x86_64 桌面。已安装 v0.1.1 或更新版本的用户可执行 `nlsh-gui-update`。已有会话继续运行原版本，使用 `nlsh-gui --session preview-013` 可在新会话体验新版。
 
 首次安装请下载本页的 `install.sh`，检查后执行 `bash install.sh`。可选的本地模型仍为 v25，使用 `--with-model` 一并安装。[安装说明](https://github.com/DDGRCF/nlsh-gui#安装)

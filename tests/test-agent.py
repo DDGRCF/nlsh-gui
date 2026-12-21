@@ -78,6 +78,16 @@ try:
     assert write("create", project="隔离")["project"] == "隔离"
     write("rename", "rejected", pane=old, title="跨工程")
     assert write("switch", project=initial["project"])["focused"] == old
+    floating = {"act": "UI", "op": "float", "pane": old, "region": "bottom_right"}
+    call("preview", steps=[floating])
+    assert not any(p["floating"] for p in state()["panes"])
+    overlay = write("apply", steps=[floating])
+    assert overlay["zoomed"] is None and overlay["focused"] == old
+    pane = next(p for p in overlay["panes"] if p["id"] == old)
+    x, y, width, height = pane["rect"]
+    assert pane["floating"] and abs(x + width - 1) < 1e-5 and abs(y + height - 1) < 1e-5
+    tiled = write("apply", steps=[{"act": "UI", "op": "tile", "pane": old}])
+    assert not any(p["floating"] for p in tiled["panes"])
     assert len(write("fork", pane=old)["panes"]) == 3
     moved = write("move", project="隔离", panes=[old])
     assert old not in {p["id"] for p in moved["panes"]}

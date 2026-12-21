@@ -237,7 +237,7 @@ pub(super) fn render(
             12.,TEXT_PRIMARY,1.,false,true,Some((width-174.).clamp(42.,100.)))+10.;
         // 即使已放大单个面板，也显示它在完整布局中的相对位置。
         let right = x + width - 18.0;
-        if let Some(rect) = rects.get(&rec.id).filter(|_|rows.len()>1) {
+        if let Some(rect) = rects.get(&rec.id).filter(|_|rows.len()>1 && !layout.floating.active(rec.id)) {
             let mx = right - 24.0;
             let my = top + 11.0;
             layer.push_rounded_rect(
@@ -267,10 +267,10 @@ pub(super) fn render(
                 ),
             );
         }
-        if layout.hidden.contains(&rec.id) {
+        if layout.hidden.contains(&rec.id) || layout.floating.active(rec.id) {
             layer.push_text(
                 atlas,
-                "已隐藏",
+                if layout.hidden.contains(&rec.id)||layout.floating.concealed {"已隐藏"}else{"悬浮"},
                 right - 37.,
                 text_y_centered(top, 38., 11.),
                 11.,

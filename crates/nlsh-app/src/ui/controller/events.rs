@@ -107,10 +107,11 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
             WindowEvent::Focused(focused) => {
                 self.ui.window_focused = focused;
                 self.sync_ime();
-                if !focused { self.ui.explorer.space_down=false;self.finish_resize(false); self.ui.ime_preedit = None; self.mods = ModifiersState::empty(); self.quit_armed = None; self.reorder = None; }
+                if !focused { self.finish_float(true); self.ui.explorer.space_down=false;self.finish_resize(false); self.ui.ime_preedit = None; self.mods = ModifiersState::empty(); self.quit_armed = None; self.reorder = None; }
                 if let Some(w) = &self.window { w.request_redraw(); }
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                self.finish_float(true);
                 self.memory.window_resized();
                 let sf = (scale_factor as f32).clamp(1.0, 4.0);
                 self.ui.scale_factor = sf;
@@ -126,6 +127,7 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                 }
             }
             WindowEvent::Resized(new_size) => {
+                self.finish_float(true);
                 self.memory.window_resized();
                 self.finish_resize(false);
                 self.reorder = None;
@@ -156,6 +158,7 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                 let sf = self.ui.scale_factor.max(1.0);
                 let pos = (position.x as f32 / sf, position.y as f32 / sf);
                 self.ui.hover_pos = Some(pos);
+                self.drag_float(pos);
                 if let (Some(r), Some(ws)) = (&mut self.reorder, self.ui.motion.last_workspace) {
                     r.update_drag(pos, ws, self.mods.shift_key());
                 }
@@ -186,6 +189,7 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                             self.handle_click(pos);
                         }
                     } else {
+                        self.finish_float(false);
                         if let Some(r) = self.reorder.take() {
                             if let (Some(pos), Some(ws)) = (self.ui.hover_pos, self.ui.motion.last_workspace) {
                                 if crate::ui::cockpit::point_in_rect(Some(pos), ws) {
@@ -397,6 +401,13 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                 if self.ui.explorer.dialog.is_some(){
                     self.file_dialog_key(&event.logical_key,event.repeat);
                     if let Some(w)=&self.window{w.request_redraw();}
+                    return;
+                }
+                if self.float_drag.is_some(){
+                    if matches!(event.logical_key,Key::Named(NamedKey::Escape)){
+                        self.finish_float(true);
+                        if let Some(w)=&self.window {w.request_redraw();}
+                    }
                     return;
                 }
                 if self.drag.is_some() {

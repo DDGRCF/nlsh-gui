@@ -138,7 +138,7 @@ impl CockpitApp {
 
         // Hit regions come from the last frame. A PTY can exit or the project
         // can switch before its queued mouse event is handled.
-        if let HitTarget::PaneHeader(id) | HitTarget::PaneBody(id) | HitTarget::PaneList(id)
+        if let HitTarget::PaneFloat(id) | HitTarget::FloatResize(id,_,_) | HitTarget::PaneHeader(id) | HitTarget::PaneBody(id) | HitTarget::PaneList(id)
             | HitTarget::TopPanePill(id) | HitTarget::StackTab(id) | HitTarget::PaneZoom(id)
             | HitTarget::PaneSplitRight(id) | HitTarget::PaneClose(id) = &target
         {
@@ -156,9 +156,16 @@ impl CockpitApp {
             HitTarget::NoticeArea | HitTarget::NoticeMute => {}
             HitTarget::GitOpen => self.open_git(),
             HitTarget::GitRow(_) | HitTarget::GitArea | HitTarget::GitDiff | HitTarget::PickerRow(_) => {}
+            HitTarget::PaneFloat(id)=>self.toggle_float(id),
+            HitTarget::FloatResize(id,x,y)=>{
+                self.choose_pane(id);
+                self.begin_float(id,pos,(x,y));
+            }
             HitTarget::PaneHeader(id) => {
                 self.choose_pane(id);
-                self.reorder = Reorder::begin(&self.layout, id, pos);
+                if self.layout.floating.active(id){
+                    self.begin_float(id,pos,(0,0));
+                }else{self.reorder = Reorder::begin(&self.layout, id, pos);}
                 self.update_hover_cursor(pos);
             }
             HitTarget::PaneList(id) => {

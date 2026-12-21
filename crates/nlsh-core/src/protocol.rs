@@ -174,7 +174,7 @@ impl ModelIntent {
                     }
                 }
                 match op {
-                    UiOp::Hide | UiOp::Show | UiOp::Rows | UiOp::Columns | UiOp::Grid | UiOp::MainStack | UiOp::Spiral | UiOp::SidebarOn | UiOp::SidebarOff | UiOp::Files | UiOp::Git | UiOp::Notices | UiOp::Mute | UiOp::Unmute | UiOp::ReadAll | UiOp::Picker | UiOp::Focus | UiOp::Zoom | UiOp::Unzoom | UiOp::Close => {}
+                    UiOp::Float | UiOp::Tile | UiOp::Hide | UiOp::Show | UiOp::Rows | UiOp::Columns | UiOp::Grid | UiOp::MainStack | UiOp::Spiral | UiOp::SidebarOn | UiOp::SidebarOff | UiOp::Files | UiOp::Git | UiOp::Notices | UiOp::Mute | UiOp::Unmute | UiOp::ReadAll | UiOp::Picker | UiOp::Focus | UiOp::Zoom | UiOp::Unzoom | UiOp::Close => {}
                     UiOp::Split => {
                         if dir.is_none() {
                             bail!("UI split 缺少 dir");

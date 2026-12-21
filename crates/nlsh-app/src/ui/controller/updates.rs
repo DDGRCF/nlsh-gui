@@ -226,6 +226,7 @@ impl CockpitApp {
                         Ok(intent) => {
                             let target_pane_at_submit = submitted.focused;
                             if self.layout.hidden != submitted.hidden || self.layout.root != submitted.root
+                                || self.layout.floating != submitted.floating
                                 || self.layout.zoomed != submitted.zoomed
                                 || self.layout.focused != target_pane_at_submit
                                 || !self.panes.contains_key(&target_pane_at_submit)

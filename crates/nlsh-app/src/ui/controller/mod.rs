@@ -3,6 +3,7 @@ mod workspace;
 mod commands;
 mod input;
 mod events;
+mod floating;
 mod window;
 mod updates;
 use runner::config as run_config;
@@ -152,6 +153,7 @@ pub struct CockpitApp {
     last_cursor: CursorIcon,
     mods: ModifiersState,
     ime_target: Option<(Surface, FocusTarget)>,
+    float_drag:Option<floating::Gesture>,
     drag: Option<DragState>,
     reorder: Option<Reorder>,
     last_probe: Instant,
@@ -291,6 +293,7 @@ impl CockpitApp {
             last_cursor: CursorIcon::Default,
             mods: ModifiersState::empty(),
             ime_target: None,
+            float_drag:None,
             drag: None,
             reorder: None,
             last_probe: Instant::now() - Duration::from_secs(1),

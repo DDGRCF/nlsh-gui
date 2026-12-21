@@ -13,7 +13,7 @@ impl CockpitApp {
 
     pub(in crate::ui::controller) fn pane_at_pos(&self, pos: (f32, f32)) -> Option<PaneId> {
         self.pane_body_rects
-            .iter()
+            .iter().rev()
             .find(|(_, r, _, _)| {
                 pos.0 >= r[0] - 10.0
                     && pos.0 <= r[0] + r[2] + 10.0
@@ -128,7 +128,11 @@ impl CockpitApp {
             match hit {
                 Some(HitTarget::Divider { axis: Axis::Vertical, .. }) => CursorIcon::ColResize,
                 Some(HitTarget::Divider { axis: Axis::Horizontal, .. }) => CursorIcon::RowResize,
-                Some(HitTarget::PaneHeader(_)) if self.ui.motion.panes.len() > 1 => CursorIcon::Grab,
+                Some(HitTarget::FloatResize(_,0,_))=>CursorIcon::NsResize,
+                Some(HitTarget::FloatResize(_,_,0))=>CursorIcon::EwResize,
+                Some(HitTarget::FloatResize(_,x,y)) if x==y=>CursorIcon::NwseResize,
+                Some(HitTarget::FloatResize(..))=>CursorIcon::NeswResize,
+                Some(HitTarget::PaneHeader(id)) if self.layout.floating.active(*id)|| self.ui.motion.panes.len() > 1 => CursorIcon::Grab,
                 Some(HitTarget::PaneBody(_)) | Some(HitTarget::DockArea) => CursorIcon::Text,
                 Some(HitTarget::HelpOverlay)
                 | Some(HitTarget::AgentMenuOverlay)

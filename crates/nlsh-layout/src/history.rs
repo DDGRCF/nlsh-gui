@@ -15,6 +15,7 @@ pub(crate) struct Timeline {
 struct Entry {
     label: &'static str,
     root: Node,
+    floating: crate::FloatingLayer,
     hidden: Vec<PaneId>,
     focused: PaneId,
     previous: Option<PaneId>,
@@ -28,6 +29,7 @@ impl Entry {
         Arc::new(Self {
             label,
             root: view.root.clone(),
+            floating: view.floating.clone(),
             hidden: view.hidden.clone(),
             focused: view.focused,
             previous: view.previous,
@@ -42,7 +44,8 @@ impl Entry {
     fn project(&self, live: &LayoutTree) -> Option<LayoutTree> {
         let mut next = live.clone();
         next.root = prune(&self.root, live)?;
-        let visible = next.unzoomed_snapshot();
+        next.floating = self.floating.clone();
+        next.floating.retain(|id| live.contains(id));
         next.hidden = self
             .hidden
             .iter()
@@ -53,6 +56,11 @@ impl Entry {
             if !next.contains(id) {
                 next.hidden.push(id);
             }
+        }
+        let mut visible = next.unzoomed_snapshot();
+        if visible.visible_panes.is_empty() {
+            next.floating.concealed = false;
+            visible = next.unzoomed_snapshot();
         }
         let active = |id: &PaneId| visible.visible_panes.iter().any(|(p, _)| p == id);
         next.focused = Some(self.focused)
@@ -143,6 +151,7 @@ impl LayoutTree {
         self.zoomed.is_some() == other.zoomed.is_some()
             && self.preset == other.preset
             && self.hidden == other.hidden
+            && self.floating.same_geometry(&other.floating)
             && same_shape(&self.root, &other.root)
     }
 

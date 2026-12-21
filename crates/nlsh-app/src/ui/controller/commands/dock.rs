@@ -143,7 +143,9 @@ impl CockpitApp {
                 if (offline || referent::needs_history(&text)) && self.route_reference(&text) { return; }
                 if offline && self.route_handoff(&text) { return; }
                 let scope = self.scoped_registry();
-                if offline {
+                let floating = crate::ui::panel_plan::floating_request(&text);
+                if offline || floating {
+                    if floating { self.feedback.route("local"); }
                     match crate::ui::panel_plan::local(&text, &self.layout, &scope) {
                         Ok(Some(steps)) => {
                             self.execute_intent_queue(steps, &text, target_pane);
@@ -160,9 +162,14 @@ impl CockpitApp {
                         }
                         Ok(None) => {}
                     }
-                    self.dock_status("unavailable");
                     self.dock_queue.clear();
-                    self.show_toast("模型不可用，请检查模型文件", 0xDB6D28);
+                    if floating {
+                        self.dock_status("rejected");
+                        self.show_toast("请指定要悬浮或放回的面板", 0xDB6D28);
+                    } else {
+                        self.dock_status("unavailable");
+                        self.show_toast("模型不可用，请检查模型文件", 0xDB6D28);
+                    }
                     return;
                 }
                 self.feedback.route("qwen");

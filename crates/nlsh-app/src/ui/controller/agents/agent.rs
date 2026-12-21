@@ -111,7 +111,7 @@ fn prepare(
                 );
                 ensure!(step.is_none() || *op == UiOp::Resize, "不适用 step");
                 ensure!(
-                    region.is_none() || matches!(op, UiOp::Dock | UiOp::Stack),
+                    region.is_none() || matches!(op, UiOp::Float | UiOp::Dock | UiOp::Stack),
                     "不适用 region"
                 );
                 ensure!(
@@ -161,7 +161,7 @@ impl CockpitApp {
                 let index = s.panes.iter().position(|p| *p == id)?;
                 Some(json!({"index":index,"count":s.panes.len(),"active":s.panes[s.active_idx].to_string()}))
             });
-            Some(json!({"stack":stack,"id":id.to_string(),"agent":rec.agent.as_str(),"activity":rec.activity.label(),"title":rec.display_title().chars().take(120).collect::<String>(),"manual_title":rec.manual_title.is_some(),"hidden":self.layout.hidden.contains(&id),"rect":rect}))
+            Some(json!({"stack":stack,"floating":self.layout.floating.active(id),"id":id.to_string(),"agent":rec.agent.as_str(),"activity":rec.activity.label(),"title":rec.display_title().chars().take(120).collect::<String>(),"manual_title":rec.manual_title.is_some(),"hidden":self.layout.hidden.contains(&id)||(self.layout.floating.concealed && self.layout.floating.active(id)),"rect":rect}))
         }).collect();
         let projects: Vec<_> = self
             .project_list()
@@ -193,6 +193,7 @@ impl CockpitApp {
             || self.ui.projects.editor.is_some()
             || self.ui.projects.selected.is_some()
             || self.reorder.is_some()
+            || self.float_drag.is_some()
             || self.drag.is_some()
             || self.ui.ime_preedit.is_some()
             || !self.ui.dock_text.is_empty()
@@ -206,8 +207,8 @@ impl CockpitApp {
                 "read":{"session_read":["agent?","session_id?","limit?","query?","before?","tools?"],"state":[],"capabilities":[],"preview":["steps"]},
                 "write_requires_revision":{"apply":["steps"],"switch":["project"],"create":["project"],"save":["project"],"move":["project","panes"],"rename":["pane","title"],"fork":["pane"],"handoff":["pane","agent"]},
                 "handoff":{"agents":AgentKind::all_agents(),"confirmation":"Ctrl+Enter in GUI","note_max_chars":640,"target":"new agent in right split","history":"reference_only","optional":["note"]},
-                "UI":{"pane":"cur or pane id","ops":["focus","zoom","unzoom","hide","show","rows","columns","grid","main_stack","spiral","sidebar_on","sidebar_off","files","git","notices","mute","unmute","read_all","picker"],
-                "with_args":{"split":"dir","resize":"dir,step","dock":"region","stack":"target or region","swap":"target"}},
+                "UI":{"pane":"cur or pane id","ops":["focus","zoom","unzoom","float","tile","hide","show","rows","columns","grid","main_stack","spiral","sidebar_on","sidebar_off","files","git","notices","mute","unmute","read_all","picker"],
+                "optional":{"float":"region"},"with_args":{"split":"dir","resize":"dir,step","dock":"region","stack":"target or region","swap":"target"}},
                 "ENSURE":{"agent":AgentKind::all_agents(),"first_step_only":true},
                 "SELECT":{"state":["confirm","error","thinking","question","idle","tool"],"op":["focus","zoom","show"],"optional":["agent"],"first_step_only":true},
                 "SPAWN":{"layout":["split","stack"],"agent":std::iter::once(AgentKind::Shell).chain(AgentKind::all_agents().iter().copied()).collect::<Vec<_>>(),"optional":["target or region","dir for split"]},

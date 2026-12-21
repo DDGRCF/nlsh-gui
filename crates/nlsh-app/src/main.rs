@@ -629,7 +629,7 @@ fn run_render_preview(out_dir: &Path, ascii_icons: bool) -> Result<()> {
     // 图 3: Squashed 折叠侧边栏 + Agent 菜单 + 内联保护条（无额度大弹窗）
     ui.sidebar_expanded = false;
     ui.agent_menu_open = true;
-    ui.agent_placement = AgentLaunchPlacement::Current;
+    ui.agent_placement = AgentLaunchPlacement::Auto;
     ui.inline_banner = Some(InlineBanner::BusyPaneWarning {
         pane: p2,
         running_proc: "claude".into(),

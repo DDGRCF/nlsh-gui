@@ -462,6 +462,7 @@ impl CockpitApp {
                 ensure!(
                     self.ui.projects.current == search.project
                         && self.layout.root == search.layout.root
+                        && self.layout.floating == search.layout.floating
                         && self.layout.hidden == search.layout.hidden
                         && self.layout.focused == search.layout.focused
                         && self.layout.zoomed == search.layout.zoomed

@@ -130,7 +130,7 @@ impl CockpitApp {
         let snap = preview.snapshot();
         let ws_active = self.ui.motion.step_workspace(
             dt,
-            self.ui.dragging_divider,
+            self.ui.dragging_divider || self.float_drag.is_some(),
             preview,
             &snap,
             &self.registry,
@@ -261,6 +261,7 @@ impl CockpitApp {
         if let Some(tx)=self.start_model.take() {let _=tx.send(());}
     }
     pub(super) fn detach(&mut self) {
+        self.finish_float(true);
         self.finish_resize(false);
         self.save_projects();
         self.reorder = None;

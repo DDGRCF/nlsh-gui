@@ -80,6 +80,7 @@ impl LayoutTree {
         let mut tree = self.clone();
         tree.timeline = Default::default();
         rewrite(&mut tree.root, &map)?;
+        tree.floating.remap(&map);
         tree.hidden = self.hidden.iter().map(|p| map[p]).collect();
         tree.focused = map[&self.focused];
         tree.previous = self.previous.and_then(|id| map.get(&id).copied());

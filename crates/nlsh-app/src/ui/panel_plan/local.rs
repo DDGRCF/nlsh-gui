@@ -1,6 +1,13 @@
 //! 本地语句解析、上下文选择与离线路由。
 use super::*;
 
+// v25 predates the floating layer. Keep these operations on the checked local path.
+const TILE_WORDS: &[&str] = &["取消悬浮", "取消浮动", "放回平铺", "放回布局", "恢复平铺", "放回原位"];
+
+pub(in crate::ui) fn floating_request(t: &str) -> bool {
+    has(t, TILE_WORDS) || has(t, &["悬浮", "浮动", "放回左边", "放回右边", "放回上面", "放回下面"])
+}
+
 fn phrase(t: &str, tree: &LayoutTree, reg: &PaneRegistry) -> Result<Option<Intent>, String> {
     use UiOp::*;
     let t = t.trim().trim_start_matches(['先', '再']).trim();
@@ -37,6 +44,29 @@ fn phrase(t: &str, tree: &LayoutTree, reg: &PaneRegistry) -> Result<Option<Inten
         ],
     ) {
         return Ok(Some(ui(Notices, "cur".into())));
+    }
+    let tile = has(t, TILE_WORDS);
+    if tile || has(t, &["悬浮", "浮动"]) {
+        if has(t, &["不要", "别", "怎么", "如何", "吗", "？", "?", "为什么", "新建", "创建", "关闭", "隐藏"]) {
+            return Ok(None);
+        }
+        let pane = match resolve(t, tree, reg)? {
+            Some(id) => id,
+            None if matches!(t, "悬浮" | "悬浮起来" | "浮动" | "取消悬浮" | "取消浮动" |
+                "放回平铺" | "放回布局" | "恢复平铺" | "放回原位") => "cur".into(),
+            None => return Ok(None),
+        };
+        let mut intent = ui(if tile { Tile } else { Float }, pane);
+        if let Intent::Ui { region, .. } = &mut intent {
+            if !tile {
+                *region = [("右下", Region::BottomRight), ("左下", Region::BottomLeft),
+                    ("右上", Region::TopRight), ("左上", Region::TopLeft),
+                    ("右边", Region::Right), ("左边", Region::Left),
+                    ("顶部", Region::Top), ("底部", Region::Bottom)]
+                    .into_iter().find(|(word, _)| t.contains(word)).map(|(_, r)| r);
+            }
+        }
+        return Ok(Some(intent));
     }
     if let Some(mut steps) = parse(t, tree) {
         if steps.len() == 1 {
@@ -369,6 +399,7 @@ fn phrase(t: &str, tree: &LayoutTree, reg: &PaneRegistry) -> Result<Option<Inten
             "往下",
             "移到",
             "挪",
+            "放回",
             "放在",
             "放到",
             "移动到",

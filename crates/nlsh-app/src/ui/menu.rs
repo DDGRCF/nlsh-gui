@@ -171,7 +171,7 @@ impl Menu {
 
     fn more(self, ui: &UiState) -> Shortcuts {
         match self {
-            Launch => &[("h / l", "切换放置位置"), ("滚轮", "切换面板类型")],
+            Launch => &[("h / l", "自动 / 堆叠 / 悬浮"), ("滚轮", "切换面板类型")],
             Projects => {
                 let keys: Shortcuts = &[
                     ("r", "重命名"),
@@ -603,7 +603,7 @@ mod tests {
         ui.motion.enabled = true;
         Motion::tick(&mut ui, 0.016);
         ui.agent_index = 1;
-        ui.agent_placement = AgentLaunchPlacement::SplitRight;
+        ui.agent_placement = AgentLaunchPlacement::Stack;
         assert!(Motion::tick(&mut ui, 0.016));
         assert!((-36.0..0.).contains(&ui.menu_motion.offset(1, 1, 6, 36.)));
         assert!((0.0..1.).contains(&ui.menu_motion.column(1)));

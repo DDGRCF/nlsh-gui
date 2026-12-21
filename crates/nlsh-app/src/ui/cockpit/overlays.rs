@@ -135,9 +135,7 @@ pub(super) fn render_overlays(
             }
             let tx=icon_x+if ui.ascii_icons {0.}else{28.};
             let name=if *ag==AgentKind::Claude {"Claude Code"}else{friendly_agent_name(*ag)};
-            let right_note = if *ag == AgentKind::Shell && ui.agent_placement == AgentLaunchPlacement::Current {
-                "复用或堆叠".to_string()
-            } else if let Some(q) = telemetry.quotas.get(ag) {
+            let right_note = if let Some(q) = telemetry.quotas.get(ag) {
                 q.windows
                     .first()
                     .map(|win| format!("{} {}%", win.label, win.used_percent))
@@ -182,9 +180,10 @@ pub(super) fn render_overlays(
             ("Alt+P / 1–9", "面板列表 / 按当前工程面板编号跳转"),
             ("列表 · r / f / h", "重命名 / 分支 / 交接给其他 Agent"),
             ("F2 / Alt+Shift+F", "重命名当前面板 / 创建分支"),
-            ("Alt+A / T", "新建面板 / 新建堆叠，h/l 选位置"),
+            ("Alt+A / T", "新建面板 / 新建堆叠，h/l 选方式"),
             ("Alt+[ / ]", "上一层 / 下一层"),
             ("Alt+, / . / 0", "上一布局 / 下一布局 / 恢复递进分屏"),
+            ("Alt+F / Alt+V", "悬浮或放回 / 显隐悬浮层"),
             ("Alt+Z", "放大当前面板或还原"),
             ("Alt+U / Alt+Shift+U", "撤销 / 重做布局"),
             ("Alt+W / Alt+Shift+W", "工程列表，r 改名 / 收起当前工程"),

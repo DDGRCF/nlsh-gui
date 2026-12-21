@@ -17,6 +17,7 @@ nlsh-gui 是为同时使用多个命令行工具的开发者设计的多面板�
 | 视频 | 操作 |
 | --- | --- |
 | [▶ 从一个终端拆出三个面板](https://raw.githubusercontent.com/DDGRCF/nlsh-gui/main/docs/media/layout.mp4) | 左边保留源码，右边上下分屏。放大测试输出，恢复布局，再交换两个面板并撤销。 |
+| [▶ 把测试终端悬浮起来](docs/media/floating.mp4) | 拖动标题栏、缩放浮窗、收起查看底下的内容，再放回原位。 |
 | [▶ 检查改动并运行测试](https://raw.githubusercontent.com/DDGRCF/nlsh-gui/main/docs/media/workflow.mp4) | 在 Git 面板选中改动的文件，查看差异，再从运行中心执行测试。日志显示在弹窗内，收起后保留原布局。 |
 
 <details>
@@ -28,9 +29,9 @@ nlsh-gui 是为同时使用多个命令行工具的开发者设计的多面板�
 
 ### 和 Agent 一起工作
 
-| 选择 Agent 和放置位置 | 查看 Git 改动 |
+| 选择 Agent 和创建方式 | 查看 Git 改动 |
 | --- | --- |
-| [![新建面板时选择 Agent 和分屏方向](docs/media/launcher.png)](docs/media/launcher.png) | [![Git 面板按文件展示增删行](docs/media/changes.png)](docs/media/changes.png) |
+| [![新建面板时选择 Agent 和创建方式](docs/media/launcher.png)](docs/media/launcher.png) | [![Git 面板按文件展示增删行](docs/media/changes.png)](docs/media/changes.png) |
 
 1. **分配工作。** 用 `Alt+A` 在当前工程打开已安装的 Agent。让它修复问题，自己在旁边的 Shell 里继续工作。用 `Alt+P` 找回面板，或用 `Alt+N` 查看通知。
 2. **检查结果。** 用 `Alt+G` 逐个文件查看差异。工程已有兼容的 VS Code `tasks.json` 或 `launch.json` 时，按 `Alt+R` 就能选择任务或启动程序。弹窗里的内置终端显示输出、退出码和耗时，按 `Alt+R` 收起后任务继续运行。支持[前置和后置任务](docs/usage.md#任务与启动配置的依赖)，不提供断点调试。
@@ -77,8 +78,8 @@ nlsh-gui-update --rollback      # 离线切回上一次安装的版本
 
 ## 第一次使用
 
-1. 按 `Alt+A` 新建面板，回车创建 Shell。用 `j/k` 选择已安装的 Agent，`h/l` 调整放置位置。第三方 Agent 需要单独安装并登录。
-2. 用 `Alt+h/j/k/l` 切换焦点，加 Shift 移动面板。用 `Alt+Z` 放大或还原，`Alt+U` 撤销布局改动。
+1. 按 `Alt+A` 新建面板，回车创建 Shell。用 `j/k` 选择已安装的 Agent，`h/l` 切换「自动」「堆叠」「悬浮」。第三方 Agent 需要单独安装并登录。
+2. 用 `Alt+h/j/k/l` 切换焦点，加 Shift 移动面板。用 `Alt+F` [悬浮或放回面板](docs/usage.md#悬浮面板)，`Alt+V` 显隐悬浮层，`Alt+Z` 放大或还原，`Alt+U` 撤销布局改动。
 3. 按 `Alt+W` 管理工程，`Alt+P` 搜索会话，`Alt+E` 浏览文件，`Alt+G` 查看改动，`Alt+N` 打开通知。
 4. 用 `Alt+M` 将快捷键交给终端内的程序，再按一次解锁。`F1` 查看帮助，`Ctrl+,` 打开设置。
 

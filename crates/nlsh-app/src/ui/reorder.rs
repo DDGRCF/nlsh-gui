@@ -51,8 +51,31 @@ fn neighbour(bounds: &[(PaneId, NormalizedRect)], from: usize, dir: Dir) -> Opti
     best
 }
 
+fn tile_slot(node: &LayoutNode, layer: &nlsh_layout::FloatingLayer) -> bool {
+    match node {
+        LayoutNode::Leaf(id) => !layer.active(*id),
+        LayoutNode::Stack { panes, .. } => panes.iter().any(|id| !layer.active(*id)),
+        _ => false,
+    }
+}
+
 pub(super) fn move_focused(layout: &mut LayoutTree, dir: Dir) {
-    let bounds = layout.unzoomed_snapshot().visible_panes;
+    if let Some(mut rect) = layout.floating.bounds(layout.focused) {
+        let before = layout.clone();
+        match dir {
+            Dir::Left => rect.x -= 0.05,
+            Dir::Right => rect.x += 0.05,
+            Dir::Up => rect.y -= 0.05,
+            Dir::Down => rect.y += 0.05,
+            _ => return,
+        }
+        layout.zoomed = None;
+        layout.floating.set(layout.focused, rect);
+        layout.commit_layout(&before, "移动悬浮面板");
+        return;
+    }
+    let mut bounds = layout.unzoomed_snapshot().visible_panes;
+    bounds.retain(|(id, _)| !layout.floating.active(*id));
     if bounds.len() < 2 {
         return;
     }
@@ -65,6 +88,7 @@ pub(super) fn move_focused(layout: &mut LayoutTree, dir: Dir) {
     let before = layout.clone();
     let mut cells = Vec::new();
     slots(&mut layout.root, &mut cells);
+    cells.retain(|node| tile_slot(node, &layout.floating));
     let (lo, hi) = cells.split_at_mut(from.max(to));
     std::mem::swap(lo[from.min(to)], hi[0]);
     layout.zoomed = None;
@@ -85,7 +109,8 @@ pub(super) struct Reorder {
 
 impl Reorder {
     pub fn begin(layout: &LayoutTree, id: PaneId, start: Point) -> Option<Self> {
-        let snap = layout.snapshot();
+        let mut snap = layout.snapshot();
+        snap.visible_panes.retain(|(id,_)|!layout.floating.active(*id));
         if snap.visible_panes.len() < 2 {
             return None;
         }
@@ -104,7 +129,7 @@ impl Reorder {
     }
 
     pub fn valid(&self, layout: &LayoutTree) -> bool {
-        layout.focused == self.id && layout.zoomed.is_none() && layout.root == self.base
+        layout.focused == self.id && layout.zoomed.is_none() && layout.root == self.base && layout.floating == self.preview.floating
     }
 
     pub fn preview(&self) -> Option<&LayoutTree> {
@@ -149,6 +174,7 @@ impl Reorder {
                 Landing::Index(to) => {
                     let mut cells = Vec::new();
                     slots(&mut self.preview.root, &mut cells);
+                    cells.retain(|node|tile_slot(node,&self.preview.floating));
                     let mut i = self.from;
                     while i != to {
                         let next = if i < to { i + 1 } else { i - 1 };
