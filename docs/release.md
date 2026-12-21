@@ -14,11 +14,13 @@ NLSH_VERSION=v0.1.1 nlsh-gui-update
 
 ## 维护者发布
 
-在 Linux x86_64 上准备 Rust、GNU Make、CMake、Clang、GNU tar、binutils、Git、Docker 和已登录的 GitHub CLI。发布包需要在目标系统支持的 glibc 上构建，最终以双系统容器验收为准。
+在 Linux x86_64 上准备 Rust、GNU Make、CMake、Clang、GNU tar、binutils、Git、Docker 和已登录的 GitHub CLI。本机运行测试后，`scripts/build-linux.sh` 在 Ubuntu 22.04 容器内从指定提交重新编译原生依赖和程序。打包前检查 ELF 符号版本，所需 glibc 最高为 2.35。
+
+默认用 `scripts/ubuntu22.Dockerfile` 构建镜像，也可用 `NLSH_BUILD_IMAGE` 指向预装相同依赖的 Ubuntu 22.04 镜像。编译阶段禁用网络，使用本机 Rust 工具链和已缓存的 crates.io 索引与包，独立缓存保存在 `target/jammy/`。使用 Podman 时设 `CONTAINER_ENGINE=podman`。
 
 1. 修改 [更新说明](release-notes.md)，审查差异，提交到本地 main。工作区需要干净。发布前以独立窗口验证输入法、窗口缩放、文件树与后台接回。
 2. 执行 `make release`。命令会获取远端 main 和标签，检查是否可快进。尚未发布的版本沿用 Cargo.toml 的 workspace.package.version。当前版本已发布时，有新提交则生成补丁版本提交，没有改动则退出。跨大版本或次版本时自行更新 Cargo.toml 和 Cargo.lock。
-3. 脚本执行 `make check`，从该提交按清单组装发行包，再验证安装、重复更新、损坏包拦截、回滚和双系统运行。通过后推送 main，上传草稿附件并发布 GitHub Release。失败时检查本地版本提交、远端标签和草稿，避免重复生成版本。不要覆盖已发布的附件。
+3. 脚本执行 `make check`，从该提交按清单组装发行包，再验证安装、重复更新、损坏包拦截、回滚和四个系统版本的运行情况。通过后推送 main，上传草稿附件并发布 GitHub Release。失败时检查本地版本提交、远端标签和草稿，避免重复生成版本。不要覆盖已发布的附件。
 
 程序发布只包含 Linux 压缩包、安装脚本和 SHA256SUMS。校验文件用于检查传输完整性。训练记录、个人配置和 GGUF 都不会进入程序归档。
 
@@ -26,11 +28,18 @@ NLSH_VERSION=v0.1.1 nlsh-gui-update
 
 ```bash
 make package       # 只构建、检查、打包
-make verify        # 另测安装脚本和双发行版容器
+make verify        # 另测安装脚本和四个系统版本的容器
 make desktop-test  # 图形桌面，需 Python msgpack 和 Neovim
 ```
 
-容器测试在 Ubuntu 24.04 和 Fedora 43 上直接解压发布包，从其他目录运行无模型冒烟测试。默认容器需要能安装依赖。离线环境使用环境变量 `UBUNTU_IMAGE`、`FEDORA_IMAGE` 指向预装 Bash、tar、gzip、libgomp、libstdc++ 和字体的对应镜像。使用 Podman 时设 `CONTAINER_ENGINE=podman`。容器不覆盖桌面 GPU、输入法或桌面通知。
+容器测试会核对系统版本，调用随包安装脚本，从安装目录外运行无模型冒烟测试和远程会话列表命令。默认镜像需联网安装缺失的依赖。离线验收可指定预装 Bash、tar、gzip、flock、awk、sha256sum、libgomp、libstdc++ 和字体的镜像。容器不覆盖桌面 GPU、输入法或桌面通知。
+
+| 目标系统 | 默认镜像 | 覆盖变量 |
+| --- | --- | --- |
+| Ubuntu 22.04 | `ubuntu:22.04` | `UBUNTU22_IMAGE` |
+| Ubuntu 24.04 | `ubuntu:24.04` | `UBUNTU_IMAGE` |
+| Fedora 42 | `fedora:42` | `FEDORA42_IMAGE` |
+| Fedora 43 | `fedora:43` | `FEDORA_IMAGE` |
 
 可用 `NLSH_PREFIX` 隔离安装与桌面入口，用 `NLSH_RELEASE_DIR` 指向本地发行目录。下例只写入临时目录。
 

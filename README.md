@@ -43,13 +43,13 @@ nlsh-gui 是为同时使用多个命令行工具的开发者设计的多面板�
 
 ## 安装
 
-发布包面向 **Ubuntu 24.04 和 Fedora 43 的 x86_64 桌面**。使用 Wayland 或 X11，需要可用的 Vulkan 驱动。两种系统使用同一份压缩包。安装脚本需要 Bash、curl、tar、gzip、flock 和 sha256sum。
+从 v0.1.5 起，发布包支持 **Ubuntu 22.04、24.04 和 Fedora 42、43 的 x86_64 桌面**。使用 Wayland 或 X11，需要可用的 Vulkan 驱动。四个版本使用同一份压缩包。安装脚本需要 Bash、curl、tar、gzip、flock 和 sha256sum。
 
 ```bash
-# Ubuntu 24.04
+# Ubuntu 22.04 / 24.04
 sudo apt install git curl libgomp1 libstdc++6 libxkbcommon0 libvulkan1 mesa-vulkan-drivers fonts-noto-cjk
 
-# Fedora 43
+# Fedora 42 / 43
 sudo dnf install git curl libgomp libstdc++ libxkbcommon vulkan-loader mesa-vulkan-drivers google-noto-sans-cjk-fonts
 ```
 
@@ -180,6 +180,8 @@ nlsh-gui/
 
 ### 一键构建与发布
 
+本机开发可直接执行 `make build`。打包、源码安装和发布还需 Docker 或 Podman，统一在 Ubuntu 22.04 中编译发行包。
+
 | 命令 | 用途 |
 | --- | --- |
 | `make build` / `make run` | 编译或启动独立开发窗口 |
@@ -187,7 +189,7 @@ nlsh-gui/
 | `make package` / `make verify` | 打包到 dist，或进一步验证安装、回滚和 Ubuntu、Fedora 容器 |
 | `make install` | 从干净的本地提交构建并安装 |
 | `make update` / `make rollback` | 获取 GitHub 最新发行包或回到上一版 |
-| `make release` | 维护者从已提交的 main 执行测试、打包、双系统验收、推送和发布 |
+| `make release` | 维护者从已提交的 main 执行测试、打包、四个系统版本验收、推送和发布 |
 
 发布时若当前版本已经发布且有新提交，脚本会自动递增补丁号，提交 Cargo.toml 与 Cargo.lock。没有新提交时跳过。程序与模型独立发布，详情见[发布流程](docs/release.md)。
 

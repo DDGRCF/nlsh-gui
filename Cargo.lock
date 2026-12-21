@@ -1907,7 +1907,7 @@ dependencies = [
 
 [[package]]
 name = "nlsh-app"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -1940,7 +1940,7 @@ dependencies = [
 
 [[package]]
 name = "nlsh-brain"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "llama-cpp-2",
@@ -1955,7 +1955,7 @@ dependencies = [
 
 [[package]]
 name = "nlsh-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "serde",
@@ -1966,7 +1966,7 @@ dependencies = [
 
 [[package]]
 name = "nlsh-layout"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "nlsh-core",
@@ -1976,7 +1976,7 @@ dependencies = [
 
 [[package]]
 name = "nlsh-policy"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -1994,7 +1994,7 @@ dependencies = [
 
 [[package]]
 name = "nlsh-telemetry"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "nlsh-core",

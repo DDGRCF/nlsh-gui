@@ -34,7 +34,7 @@ desktop-test: build ## 验证 Agent 接口和 Neovim 编辑器，需要图形桌
 package: ## 构建并打包到 dist，不上传
 	./scripts/release.sh package
 
-verify: package ## 验证安装、更新、回滚和双发行版兼容性
+verify: package ## 验证安装、更新、回滚和四个系统版本的兼容性
 	./tests/test-install.sh dist/$(VERSION)
 	./tests/test-release.sh dist/$(VERSION)
 

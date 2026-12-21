@@ -9,7 +9,8 @@ import time
 import uuid
 
 
-BIN = Path(__file__).resolve().parents[1] / "target/release/nlsh-gui"
+DEFAULT_BIN = Path(__file__).resolve().parents[1] / "target/release/nlsh-gui"
+BIN = Path(os.environ.get("NLSH_TEST_BIN", DEFAULT_BIN)).resolve()
 
 
 def read_exact(pipe, length):
