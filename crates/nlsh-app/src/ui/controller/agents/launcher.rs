@@ -6,21 +6,49 @@ pub(in crate::ui::controller) struct LaunchHistory(VecDeque<String>);
 impl LaunchHistory {
     pub(in crate::ui::controller) fn record(&mut self, agent: AgentKind) {
         if agent.is_agent() {
-            self.0.push_front(agent.as_str().into());
-            self.0.truncate(64);
+            self.remember(agent.as_str());
         }
     }
 
-    fn order(&self, choices: &mut [AgentKind]) {
-        debug_assert_eq!(choices.first(), Some(&AgentKind::Shell));
-        choices[1..].copy_from_slice(AgentKind::all_agents());
+    pub(in crate::ui::controller) fn remember(&mut self, name: &str) {
+        self.0.push_front(name.into());
+        self.0.truncate(64);
+    }
+
+    fn scores(&self) -> HashMap<&str, f64> {
         let mut scores = HashMap::<&str, f64>::new();
         for (age, name) in self.0.iter().take(64).enumerate() {
             *scores.entry(name).or_default() += (-(age as f64) / 12.).exp2();
         }
+        scores
+    }
+
+    pub(in crate::ui::controller) fn order_hosts(&self, names: &mut [String]) {
+        let scores = self.scores();
+        let score = |s: &String| scores.get(s.as_str()).copied().unwrap_or_default();
+        names.sort_by(|a,b| score(b).total_cmp(&score(a)));
+    }
+
+    fn order(&self, choices: &mut Vec<AgentKind>) {
+        choices.clear();
+        choices.push(AgentKind::Shell);
+        choices.extend_from_slice(AgentKind::all_agents());
+        let scores = self.scores();
         let score = |a: &AgentKind| scores.get(a.as_str()).copied().unwrap_or_default();
         choices[1..].sort_by(|a,b| score(b).total_cmp(&score(a)));
     }
+}
+
+#[test]
+fn ssh_order_keeps_config_aliases_and_balances_frequency_with_recency() {
+    let mut history = LaunchHistory::default();
+    for name in ["stale","work","work","dev"] { history.remember(name); }
+    let mut names = ["a","b","dev","work"].map(String::from);
+    history.order_hosts(&mut names);
+    assert_eq!(names, ["work","dev","a","b"]);
+    history.remember("dev");
+    history.order_hosts(&mut names);
+    assert_eq!(names, ["dev","work","a","b"]);
 }
 
 #[test]
@@ -43,6 +71,38 @@ fn shell_is_fixed_and_agent_order_balances_frequency_and_recency() {
     assert_eq!(&ui.agent_choices[1..], AgentKind::all_agents());
 }
 
+fn filter_agents(choices: &mut Vec<AgentKind>, query: &str) {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() { return; }
+    let rank = |a: &AgentKind| {
+        let name = match a {
+            AgentKind::Claude => "claude code",
+            AgentKind::Pi if q == "派" => "派",
+            AgentKind::Shell if q == "终端" => "终端",
+            _ => crate::ui::cockpit::friendly_agent_name(*a),
+        }.to_lowercase();
+        let id = a.as_str();
+        if id == q || name == q { 0 }
+        else if id.starts_with(&q) || name.starts_with(&q) { 1 }
+        else if id.contains(&q) || name.contains(&q) { 2 }
+        else { 3 }
+    };
+    choices.retain(|a| rank(a) < 3);
+    choices.sort_by_key(rank);
+}
+
+#[test]
+fn launcher_matches_names_without_falling_back_to_shell() {
+    for (q, expected) in [("Sh",AgentKind::Shell),("ClAuDe C",AgentKind::Claude),
+        ("co",AgentKind::Codex),("派",AgentKind::Pi),("pi",AgentKind::Pi)] {
+        let mut choices = UiState::default().agent_choices;
+        filter_agents(&mut choices, q);
+        assert_eq!(choices.first(), Some(&expected));
+        filter_agents(&mut choices, "unknown");
+        assert!(choices.is_empty());
+    }
+}
+
 impl CockpitApp {
     pub(in crate::ui::controller) fn toggle_shortcut_lock(&mut self) {
         let id = self.layout.focused;
@@ -61,50 +121,57 @@ impl CockpitApp {
     pub(in crate::ui::controller) fn toggle_launcher(&mut self) {
         self.ui.agent_menu_open = !self.ui.agent_menu_open;
         if self.ui.agent_menu_open {
+            self.ui.agent_query.clear();
             self.ui.agent_index = 0;
             self.launches.order(&mut self.ui.agent_choices);
         }
         self.ui.help_overlay_open = false;
         self.ui.ime_preedit = None;
-        self.ui.agent_placement = AgentLaunchPlacement::Auto;
+        self.ui.agent_placement = if self.layout.floating.active(self.layout.focused) {
+            AgentLaunchPlacement::Floating
+        } else if self.layout.unzoomed_snapshot().stack_bars.iter().any(|s| s.panes.contains(&self.layout.focused)) {
+            AgentLaunchPlacement::Stack
+        } else {
+            AgentLaunchPlacement::Auto
+        };
         self.quit_armed = None;
     }
 
     pub(in crate::ui::controller) fn launcher_step(&mut self, delta: isize) {
+        if self.ui.agent_choices.is_empty() { return; }
         self.ui.agent_index = (self.ui.agent_index as isize + delta)
             .rem_euclid(self.ui.agent_choices.len() as isize) as usize;
     }
 
+    pub(in crate::ui::controller) fn launcher_input(&mut self, text: &str) {
+        let q = &mut self.ui.agent_query;
+        let remaining = 48usize.saturating_sub(q.chars().count());
+        q.extend(text.chars().filter(|c| !c.is_control()).take(remaining));
+        self.launches.order(&mut self.ui.agent_choices);
+        filter_agents(&mut self.ui.agent_choices, q);
+        self.ui.agent_index = 0;
+    }
+
     pub(in crate::ui::controller) fn launcher_key(&mut self, key: &Key, repeat: bool) {
-        let ch = match key {
-            Key::Character(c) => c.to_ascii_lowercase(),
-            _ => String::new(),
-        };
+        let ctrl = self.mods.control_key();
         match key {
             Key::Named(NamedKey::Escape) => self.ui.agent_menu_open = false,
             Key::Named(NamedKey::Enter) if !repeat => {
-                self.launch_selected(self.ui.agent_choices[self.ui.agent_index])
+                if let Some(&agent) = self.ui.agent_choices.get(self.ui.agent_index) {
+                    if ctrl { self.ui.agent_placement = AgentLaunchPlacement::Floating; }
+                    self.launch_selected(agent);
+                }
             }
             Key::Named(NamedKey::ArrowUp) => self.launcher_step(-1),
             Key::Named(NamedKey::ArrowDown) => self.launcher_step(1),
-            _ if ch == "j" => self.launcher_step(1),
-            _ if ch == "k" => self.launcher_step(-1),
-            _ if ch == "h"
-                || ch == "l"
-                || matches!(key, Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight)) =>
-            {
-                let modes = AgentLaunchPlacement::MODES;
-                let index = modes
-                    .iter()
-                    .position(|m| *m == self.ui.agent_placement)
-                    .unwrap();
-                let delta = if ch == "h" || matches!(key, Key::Named(NamedKey::ArrowLeft)) {
-                    modes.len() - 1
-                } else {
-                    1
-                };
-                self.ui.agent_placement = modes[(index + delta) % modes.len()];
+            Key::Named(NamedKey::Backspace) => {
+                self.ui.agent_query.pop();
+                self.launcher_input("");
             }
+            Key::Character(c) if ctrl && c == "n" => self.launcher_step(1),
+            Key::Character(c) if ctrl && c == "p" => self.launcher_step(-1),
+            Key::Character(c) if !ctrl => self.launcher_input(c),
+            Key::Named(NamedKey::Space) => self.launcher_input(" "),
             _ => {}
         }
     }

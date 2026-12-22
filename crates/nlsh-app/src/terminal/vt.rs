@@ -3,7 +3,7 @@ use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config as TermConfig, Term, TermMode};
-use alacritty_terminal::vte::ansi::{Color, NamedColor, Processor, Rgb};
+use alacritty_terminal::vte::ansi::{Color, CursorShape, CursorStyle, NamedColor, Processor, Rgb};
 use winit::event::{ElementState, KeyEvent};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 
@@ -40,10 +40,22 @@ pub struct RenderGrid {
     pub cursor_col: u16,
     pub cursor_row: u16,
     pub cursor_visible: bool,
+    pub cursor_shape: CursorShape,
     #[allow(dead_code)]
     pub display_offset: usize,
     #[allow(dead_code)]
     pub is_alt_screen: bool,
+}
+
+impl RenderGrid {
+    pub fn cursor_rect(&self, x: f32, y: f32, cw: f32, lh: f32) -> [f32; 4] {
+        match self.cursor_shape {
+            CursorShape::Beam => [x, y + 1., 2., lh - 2.],
+            CursorShape::Underline => [x, y + lh - 2., cw, 2.],
+            CursorShape::Hidden => [x, y, 0., 0.],
+            CursorShape::Block | CursorShape::HollowBlock => [x, y + 1., cw, lh - 2.],
+        }
+    }
 }
 
 /// 终端状态机抽象接口（默认使用纯 Rust AlacrittyVtBackend，保留替换 libghostty-vt 边界）
@@ -101,6 +113,7 @@ impl AlacrittyVtBackend {
         let rows = rows.max(2);
         let cfg = TermConfig {
             scrolling_history: 4000,
+            default_cursor_style: CursorStyle { shape: CursorShape::Beam, ..Default::default() },
             ..Default::default()
         };
         let size = TermSize {
@@ -268,6 +281,7 @@ impl AlacrittyVtBackend {
             cursor_col: cur.point.column.0.min(cols.saturating_sub(1)) as u16,
             cursor_row: cur_line.clamp(0, rows.saturating_sub(1) as i32) as u16,
             cursor_visible,
+            cursor_shape: cur.shape,
             display_offset: content.display_offset,
             is_alt_screen: content.mode.contains(TermMode::ALT_SCREEN),
         }
@@ -450,6 +464,20 @@ pub fn encode_winit_key(ev: &KeyEvent, mods: ModifiersState) -> Option<Vec<u8>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn beam_is_default_but_applications_can_change_and_reset_it() {
+        let mut vt = AlacrittyVtBackend::new(80, 24);
+        let rect = |vt: &AlacrittyVtBackend| vt.snapshot().cursor_rect(10., 20., 8., 18.);
+        assert_eq!(rect(&vt), [10., 21., 2., 16.]);
+        vt.feed(b"\x1b[2 q");
+        assert_eq!(rect(&vt), [10., 21., 8., 16.]);
+        vt.feed(b"\x1b[4 q");
+        assert_eq!(rect(&vt), [10., 36., 8., 2.]);
+        vt.feed(b"\x1b[0 q");
+        assert_eq!(rect(&vt), [10., 21., 2., 16.]);
+    }
+
 
     #[test]
     fn visible_grid_reuses_storage_and_refreshes_after_scroll_resize_and_reveal() {

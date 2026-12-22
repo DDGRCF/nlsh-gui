@@ -1,5 +1,51 @@
 use super::*;
 
+// A preedit reported by XIM belongs to the field where it started.
+// winit delivers an empty preedit immediately before the final commit.
+#[derive(Default)]
+pub(super) struct XimComposition {
+    active: bool,
+    discard: bool,
+}
+
+impl XimComposition {
+    fn changed_target(&mut self) {
+        self.discard |= self.active;
+    }
+
+    pub(super) fn accept(&mut self, ime: &Ime, editable: bool) -> bool {
+        match ime {
+            Ime::Preedit(text, _) => {
+                if !self.active && !text.is_empty() { self.discard = !editable; }
+                self.active = !text.is_empty();
+                !self.discard
+            }
+            Ime::Commit(_) => {
+                self.active = false;
+                !std::mem::take(&mut self.discard)
+            }
+            Ime::Enabled | Ime::Disabled => {
+                *self = Self::default();
+                true
+            }
+        }
+    }
+}
+
+#[test]
+fn xim_drops_a_previous_fields_composition_only() {
+    let mut xim = XimComposition::default();
+    let pre = |s: &str| Ime::Preedit(s.into(), None);
+    assert!(xim.accept(&pre("n"), true));
+    xim.changed_target();
+    assert!(!xim.accept(&pre("ni"), true));
+    assert!(!xim.accept(&pre(""), true));
+    assert!(!xim.accept(&Ime::Commit("你".into()), true));
+    assert!(xim.accept(&pre("hao"), true));
+    assert!(xim.accept(&pre(""), true));
+    assert!(xim.accept(&Ime::Commit("好".into()), true));
+}
+
 impl CockpitApp {
     pub(super) fn is_sidebar_animating(&self) -> bool {
         let agent = self
@@ -135,7 +181,7 @@ impl CockpitApp {
         match surface {
             Surface::Remote if self.remote.as_ref().is_some_and(|r|r.ready)=>Some((surface,FocusTarget::CommandDock)),
             Surface::Workspace => Some((surface, self.ui.focus_target)),
-            Surface::Palette | Surface::Editor => Some((surface, FocusTarget::CommandDock)),
+            Surface::Palette | Surface::Editor | Surface::Launcher => Some((surface, FocusTarget::CommandDock)),
             Surface::Git if self.ui.git_picker.as_ref().is_some_and(|p| !p.full) =>
                 Some((surface, FocusTarget::CommandDock)),
             Surface::Explorer if self.ui.explorer.query.is_some() || self.ui.explorer.dialog.as_ref().is_some_and(|d|d.kind==file_ops::Kind::Rename) =>
@@ -145,10 +191,16 @@ impl CockpitApp {
     }
 
     pub(super) fn sync_ime(&mut self) {
+        self.sync_input_target(false);
+    }
+
+    pub(super) fn sync_input_target(&mut self, was_composing: bool) {
         let target = self.input_target();
         if target == self.ime_target { return; }
-        let composing = self.ui.ime_preedit.take().is_some();
-        if let Some(win) = &self.window {
+        let composing = self.ui.ime_preedit.take().is_some() || was_composing;
+        if let Some(xim) = &mut self.xim {
+            xim.changed_target();
+        } else if let Some(win) = &self.window {
             if self.ime_target.is_some() && (target.is_none() || composing) {
                 win.set_ime_allowed(false);
             }
@@ -294,6 +346,11 @@ impl CockpitApp {
             .with_maximized(self.memory.maximized())
             .with_inner_size(self.memory.initial_size(&self.ui));
         let win = Arc::new(event_loop.create_window(attrs)?);
+        // On X11 winit destroys the focused XIC when IME is toggled. The
+        // replacement may never receive FocusIn until the window is refocused.
+        self.xim = winit::platform::x11::ActiveEventLoopExtX11::is_x11(event_loop)
+            .then(XimComposition::default);
+        if self.xim.is_some() { win.set_ime_allowed(true); }
         let renderer = WgpuRenderer::new(Arc::clone(&win))?;
         self.ui.window_focused = win.has_focus();
         self.ime_target = None;

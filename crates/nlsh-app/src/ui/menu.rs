@@ -1,6 +1,6 @@
 //! Common menu motion and contextual help. Input and hit testing always use
 //! the current selection, never the animated highlight.
-use super::cockpit::{AgentLaunchPlacement, HitRegion, HitTarget, UiState};
+use super::cockpit::{HitRegion, HitTarget, UiState};
 use crate::render::{theme::*, DrawLayer, DrawList, GlyphAtlas};
 
 pub(crate) const FOOTER: f32 = 30.;
@@ -60,7 +60,7 @@ impl Menu {
     }
 
     fn typing(self) -> bool {
-        matches!(self, Git | Edit | Handoff | Search)
+        matches!(self, Launch | Git | Edit | Handoff | Search)
     }
     pub fn help_key(self, ui: &UiState, k: &Key, mods: ModifiersState) -> bool {
         if self.more(ui).is_empty() {
@@ -146,7 +146,7 @@ impl Menu {
     }
     fn common(self, ui: &UiState) -> Shortcuts {
         match self {
-            Launch => &[("j/k", "移动"), ("Enter", "新建")],
+            Launch => &[("↑/↓", "选择"), ("Enter", "新建")],
             Files if !ui.explorer.marked.is_empty() => {
                 &[("r", "改名"), ("d", "删除"), ("Esc", "取消")]
             }
@@ -172,7 +172,7 @@ impl Menu {
 
     fn more(self, ui: &UiState) -> Shortcuts {
         match self {
-            Launch => &[("h / l", "自动 / 堆叠 / 悬浮"), ("滚轮", "切换面板类型")],
+            Launch => &[("Ctrl+N / P", "下一个或上一个"), ("Ctrl+Enter", "悬浮新建"), ("Alt+T", "从终端打开堆叠新建")],
             Projects => {
                 let keys: Shortcuts = &[
                     ("r", "重命名"),
@@ -228,6 +228,7 @@ impl Menu {
             Files => {
                 let keys: Shortcuts = &[
                     ("h / l", "上级或展开子项"),
+                    ("Alt+hjkl / 1–9", "切换到面板"),
                     ("L", "进入所选目录"),
                     ("0", "返回初始目录"),
                     ("Tab / Enter", "展开或折叠"),
@@ -260,7 +261,6 @@ impl Menu {
 pub(crate) struct Motion {
     kind: Option<Menu>,
     row: f32,
-    col: f32,
     pub rise: f32,
 }
 impl Motion {
@@ -273,29 +273,22 @@ impl Motion {
             ui.menu_motion = Self::default();
             return false;
         };
-        let (row, col) = match kind {
-            Launch => (
-                ui.agent_index,
-                AgentLaunchPlacement::MODES
-                    .iter()
-                    .position(|m| *m == ui.agent_placement)
-                    .unwrap_or_default(),
-            ),
-            Files | Search => (ui.explorer.cursor, 0),
-            Projects => (ui.projects.selected.unwrap_or_default(), 0),
-            Picker => (ui.picker.as_ref().unwrap().index(), 0),
-            Settings => (ui.settings.as_ref().unwrap().row, 0),
-            Notices => (ui.notices.selected, 0),
-            Git => (ui.git_picker.as_ref().unwrap().selected, 0),
-            Run | Share => (ui.runs.menu().1, 0),
-            _ => (0, 0),
+        let row = match kind {
+            Launch => ui.agent_index,
+            Files | Search => ui.explorer.cursor,
+            Projects => ui.projects.selected.unwrap_or_default(),
+            Picker => ui.picker.as_ref().unwrap().index(),
+            Settings => ui.settings.as_ref().unwrap().row,
+            Notices => ui.notices.selected,
+            Git => ui.git_picker.as_ref().unwrap().selected,
+            Run | Share => ui.runs.menu().1,
+            _ => 0,
         };
         let m = &mut ui.menu_motion;
         if m.kind != Some(kind) || !ui.motion.enabled {
             *m = Self {
                 kind: Some(kind),
                 row: row as f32,
-                col: col as f32,
                 rise: if ui.motion.enabled
                     && !matches!(
                         kind,
@@ -310,7 +303,6 @@ impl Motion {
         let mut active = false;
         for (v, target, epsilon) in [
             (&mut m.row, row as f32, 0.008),
-            (&mut m.col, col as f32, 0.004),
             (&mut m.rise, 0., 0.4),
         ] {
             *v = super::motion::damp(*v, target, 32., dt);
@@ -329,13 +321,7 @@ impl Motion {
         let pos = slot as f32;
         ((pos + self.row - index as f32).clamp(0., visible.saturating_sub(1) as f32) - pos) * step
     }
-    pub fn column(&self, i: usize) -> f32 {
-        if self.kind == Some(Launch) {
-            self.col
-        } else {
-            i as f32
-        }
-    }
+
 }
 
 /// The caller reserves FOOTER inside its own content bounds. Keep each
@@ -542,11 +528,11 @@ mod tests {
         let ui = UiState::default();
         let h = Key::Character("h".into());
         let upper = Key::Character("H".into());
-        for menu in [Launch, Settings, Picker, Files] {
+        for menu in [Settings, Picker, Files] {
             assert!(!menu.help_key(&ui, &h, ModifiersState::empty()));
             assert!(menu.help_key(&ui, &upper, ModifiersState::SHIFT));
         }
-        for menu in [Edit, Handoff, Git, Search] {
+        for menu in [Launch, Edit, Handoff, Git, Search] {
             assert!(!menu.help_key(&ui, &upper, ModifiersState::SHIFT));
             assert!(menu.help_key(&ui, &Key::Named(NamedKey::F1), ModifiersState::empty()));
         }
@@ -600,16 +586,14 @@ mod tests {
         assert!(!Git.help_key(&ui, &Key::Named(NamedKey::F1), ModifiersState::empty()));
     }
     #[test]
-    fn row_and_placement_move_then_settle() {
+    fn row_moves_then_settles() {
         let mut ui = UiState::default();
         ui.agent_menu_open = true;
         ui.motion.enabled = true;
         Motion::tick(&mut ui, 0.016);
         ui.agent_index = 1;
-        ui.agent_placement = AgentLaunchPlacement::Stack;
         assert!(Motion::tick(&mut ui, 0.016));
         assert!((-36.0..0.).contains(&ui.menu_motion.offset(1, 1, 6, 36.)));
-        assert!((0.0..1.).contains(&ui.menu_motion.column(1)));
         for _ in 0..20 {
             Motion::tick(&mut ui, 0.016);
         }

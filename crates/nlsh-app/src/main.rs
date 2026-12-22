@@ -32,8 +32,10 @@ use ui::cockpit::{
 };
 
 #[derive(Parser, Debug)]
-#[command(name = "nlsh-gui", version, about = "纯端侧自然语言多面板终端与 Multi-Agent 指挥舱")]
+#[command(name = "nlsh-gui", args_conflicts_with_subcommands = true, version, about = "纯端侧自然语言多面板终端与 Multi-Agent 指挥舱")]
 struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
     /// 无图形远程宿主控制，供 SSH 通道使用
     #[arg(long, group="control",value_parser=["open","attach","serve","list","quit"])]
     remote_service:Option<String>,
@@ -263,8 +265,46 @@ fn run_smoke_test(cfg: AppConfig, cwd: PathBuf) -> Result<()> {
     Ok(())
 }
 
+#[derive(Debug, clap::Subcommand)]
+enum Command {
+    /// 更新本机安装的 nlsh-gui，保留已有会话
+    Update {
+        /// 同时下载默认模型
+        #[arg(long, group = "mode")]
+        with_model: bool,
+        /// 只下载或校验模型
+        #[arg(long, group = "mode")]
+        model_only: bool,
+        /// 离线回滚至上次安装
+        #[arg(long, group = "mode")]
+        rollback: bool,
+    },
+}
+
+fn update(mode: &str) -> Result<()> {
+    use std::os::unix::process::CommandExt;
+    let mut cmd = std::process::Command::new("bash");
+    cmd.args(["-c", include_str!("../../../scripts/install.sh"), "nlsh-gui update", mode]);
+    // Resolve the installed binary itself, even when invoked through PATH or a symlink.
+    let exe = std::env::current_exe()?;
+    let installed = exe.ancestors().nth(3)
+        .filter(|base| base.ends_with("opt/nlsh-gui"))
+        .and_then(|base| base.ancestors().nth(2));
+    if let Some(prefix) = installed {
+        let default = std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local"));
+        if std::env::var_os("NLSH_PREFIX").is_none() && default.as_deref() != Some(prefix) {
+            cmd.env("NLSH_PREFIX", prefix);
+        }
+    }
+    Err(cmd.exec().into())
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    if let Some(Command::Update { with_model, model_only, rollback }) = cli.command {
+        return update(if with_model { "--with-model" } else if model_only { "--model-only" }
+            else if rollback { "--rollback" } else { "program" });
+    }
     if let Some(mode)=cli.remote_service { return remote::execute(&mode,&cli.session); }
     if let Some(raw) = cli.agent {
         let value = session::agent(&cli.session, raw).unwrap_or_else(|e|

@@ -70,19 +70,21 @@ nlsh-gui --no-model
 
 ## 更新与回滚
 
-从 v0.1.1 开始，安装器同时提供更新命令。旧版用户先重新执行一次上面的安装步骤。若 `~/.local/bin` 未加入 PATH，可用完整路径 `~/.local/bin/nlsh-gui-update`。
+新版可直接执行 `nlsh-gui update`。如果旧版提示不认识 `update`，先用 `nlsh-gui-update` 升级一次，或重新运行安装脚本。未将 `~/.local/bin` 加入 PATH 时可用 `~/.local/bin/nlsh-gui update`。
 
 ```bash
-nlsh-gui-update                 # 更新程序，已有默认模型时同步检查模型
-nlsh-gui-update --with-model    # 同时安装当前版本的默认模型
-nlsh-gui-update --rollback      # 离线切回上一次安装的版本
+nlsh-gui update                 # 更新程序，已有默认模型时同步检查模型
+nlsh-gui update --with-model    # 同时安装当前版本的默认模型
+nlsh-gui update --rollback      # 离线切回上一次安装的版本
 ```
 
-更新器先校验下载内容，再切换程序路径。同一份发布包不会重复下载。新开会话使用新版，已运行的会话保持原有进程。想立即试用新版，可执行 `nlsh-gui --session preview`。
+安装和更新会在终端显示当前步骤、下载进度、校验结果和版本变化。更新器先校验下载内容，再切换程序路径。同一份发布包不会重复下载。新开会话使用新版，已运行的会话保持原有进程。想立即试用新版，可执行 `nlsh-gui --session preview`。
 
 ## 第一次使用
 
-1. 按 `Alt+A` 新建面板，回车创建 Shell。用 `j/k` 选择已安装的 Agent，`h/l` 切换「自动」「堆叠」「悬浮」。第三方 Agent 需要单独安装并登录。
+Shell 面板使用终端图标，标题栏与 Agent 面板对齐。光标默认为竖线，终端应用可以切换为块状或下划线。
+
+1. 按 `Alt+A` 新建面板，回车创建 Shell。直接输入 Agent 名称搜索，用上下键选择，回车沿用当前布局。第三方 Agent 需要单独安装并登录。
 2. 用 `Alt+h/j/k/l` 切换焦点，加 Shift 移动面板。用 `Alt+F` [悬浮或放回面板](docs/usage.md#悬浮面板)，`Alt+V` 显隐悬浮层，`Alt+Z` 放大或还原，`Alt+U` 撤销布局改动。
 3. 按 `Alt+W` 管理工程，`Alt+P` 搜索会话，`Alt+E` 浏览文件，`Alt+G` 查看改动，`Alt+N` 打开通知。
 4. 按 `Alt+R` 打开运行中心，用 `b` 停靠到底部。未启用模型时按 `Alt+Space` 搜索命令。
@@ -106,7 +108,7 @@ Qwen3-0.6B v25（Q4_K_M，约 379 MiB）负责面板操作和最近消息标题�
 
 ```bash
 # 安装后可单独获取，也可以在首次安装时使用 --with-model
-nlsh-gui-update --model-only
+nlsh-gui update --model-only
 nlsh-gui --session ai
 ```
 

@@ -8,6 +8,7 @@ use std::{fs, os::unix::fs::OpenOptionsExt};
 struct View {
     recent_runs: Vec<runner::Choice>,
     launches: launcher::LaunchHistory,
+    ssh_history: launcher::LaunchHistory,
     sidebar_collapsed: bool,
     hide_dotfiles: bool,
     run_docked: bool,
@@ -113,6 +114,7 @@ impl CockpitApp {
         let file = format!("{session}.json");
         (self.projects.cold, self.memory.projects_path) = load(root.join("projects").join(&file));
         (self.memory.view, self.memory.view_path) = load(root.join("views").join(file));
+        self.ssh_history = self.memory.view.ssh_history.clone();
         self.launches = self.memory.view.launches.clone();
         self.ui.explorer.hide_dotfiles=self.memory.view.hide_dotfiles;
         self.ui.runs.docked=self.memory.view.run_docked;
@@ -149,6 +151,7 @@ impl CockpitApp {
             return;
         }
         let mut view = memory.view.clone();
+        view.ssh_history.clone_from(&self.ssh_history);
         view.launches.clone_from(&self.launches);
         view.hide_dotfiles=self.ui.explorer.hide_dotfiles;
         view.run_docked=self.ui.runs.docked;

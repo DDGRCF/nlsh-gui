@@ -9,8 +9,13 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if self.remote.as_mut().is_some_and(|r|r.tick()) {
-            if let Some(w)=&self.window{w.request_redraw();}
+        if let Some(r) = self.remote.as_mut() {
+            let first = !r.has_session();
+            let changed = r.tick();
+            if first && r.has_session() { self.ssh_history.remember(&r.host); }
+            if changed {
+                if let Some(w)=&self.window{w.request_redraw();}
+            }
         }
         if self.window.is_some() { self.refresh_sidebar_if_needed(false); }
         // 静止窗口也需要触发空闲摘要、遥测与过期提示。
@@ -101,6 +106,47 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
         event: WindowEvent,
     ) {
         if self.window.as_ref().is_none_or(|w| w.id() != window_id) { return; }
+        // Early returns in key handlers must not defer focus changes to a redraw.
+        let input = matches!(event, WindowEvent::MouseInput { .. } | WindowEvent::KeyboardInput { .. });
+        if let (Some(xim), WindowEvent::Ime(ime)) = (&mut self.xim, &event) {
+            if !xim.accept(ime, self.ime_target.is_some()) { return; }
+        }
+        let composing = self.ui.ime_preedit.is_some();
+        self.dispatch_window_event(event_loop, event);
+        if input { self.sync_input_target(composing); }
+    }
+
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        self.finish_resize(false);
+        self.save_projects();
+        self.renderer = None;
+        self.window = None;
+        self.start_model.take();
+        for id in self.ui.runs.jobs.keys().copied().collect::<Vec<_>>() {
+            self.remove_run(id);
+        }
+        for (_, pane) in std::mem::take(&mut self.panes) {
+            self.retire_runtime(pane);
+        }
+        self.brain.shutdown();
+        if let Some(rt) = self.rt.take() {
+            // Only a full session shutdown joins pending cleanups, after the
+            // window is gone. Detaching a window must leave its PTYs running.
+            rt.block_on(async {
+                self.memory.flush().await;
+                while let Some(result) = self.retiring.join_next().await {
+                    if let Err(e) = result {
+                        tracing::warn!("退出时回收面板失败 {e}");
+                    }
+                }
+            });
+            rt.shutdown_background();
+        }
+    }
+}
+
+impl CockpitApp {
+    fn dispatch_window_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested if self.session_name.is_some() => self.detach(),
             WindowEvent::CloseRequested => event_loop.exit(),
@@ -218,6 +264,7 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                 self.remote.as_mut().unwrap().vt.scroll_lines(if y>0.{3}else{-3});
                 if let Some(w)=&self.window{w.request_redraw();}
             }
+            WindowEvent::Ime(_) if self.ime_target.is_none() || self.ime_target != self.input_target() => {}
             WindowEvent::Ime(ime) if self.remote.is_some()=>{
                 if self.ime_target==self.input_target() && self.ime_target.is_some(){
                     match ime{
@@ -234,7 +281,15 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                 if let Some(w)=&self.window{w.request_redraw();}
             }
             WindowEvent::MouseWheel { .. } | WindowEvent::Ime(_) if self.ui.menu_help.is_some() => {}
-            WindowEvent::Ime(_) if self.ui.agent_menu_open => {}
+            WindowEvent::Ime(ime) if self.ui.agent_menu_open => {
+                match ime {
+                    Ime::Commit(s) => { self.ui.ime_preedit=None; self.launcher_input(&s); }
+                    Ime::Preedit(s,c) => self.ui.ime_preedit=(!s.is_empty()).then_some((s,c)),
+                    Ime::Disabled => self.ui.ime_preedit=None,
+                    Ime::Enabled => {}
+                }
+                if let Some(w)=&self.window {w.request_redraw();}
+            }
             WindowEvent::MouseWheel { delta, .. } if self.ui.runs.open && (self.ui.run_height()==0. || self.ui.hover_pos.is_some_and(|(_,y)|y>=self.ui.height-self.ui.run_height())) => {
                 let d = match delta { MouseScrollDelta::LineDelta(_,y) => y, MouseScrollDelta::PixelDelta(p) => p.y as f32 };
                 let passive=self.ui.runs.passive;
@@ -348,7 +403,6 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                     }
                 }
             }
-            WindowEvent::Ime(_) if self.ime_target.is_none() || self.ime_target != self.input_target() => {}
             WindowEvent::Ime(ime) if self.ui.palette.is_some()=>{
                 match ime {
                     Ime::Commit(s)=>{self.ui.ime_preedit=None;self.ui.palette.as_mut().unwrap().type_text(&s);}
@@ -954,31 +1008,4 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
         }
     }
 
-    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
-        self.finish_resize(false);
-        self.save_projects();
-        self.renderer = None;
-        self.window = None;
-        self.start_model.take();
-        for id in self.ui.runs.jobs.keys().copied().collect::<Vec<_>>() {
-            self.remove_run(id);
-        }
-        for (_, pane) in std::mem::take(&mut self.panes) {
-            self.retire_runtime(pane);
-        }
-        self.brain.shutdown();
-        if let Some(rt) = self.rt.take() {
-            // Only a full session shutdown joins pending cleanups, after the
-            // window is gone. Detaching a window must leave its PTYs running.
-            rt.block_on(async {
-                self.memory.flush().await;
-                while let Some(result) = self.retiring.join_next().await {
-                    if let Err(e) = result {
-                        tracing::warn!("退出时回收面板失败 {e}");
-                    }
-                }
-            });
-            rt.shutdown_background();
-        }
-    }
 }

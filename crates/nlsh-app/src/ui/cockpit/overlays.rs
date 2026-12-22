@@ -9,6 +9,7 @@ pub(super) fn render_overlays(
 
     w: f32,
     hits: &mut Vec<HitRegion>,
+    ime: &mut [f32; 4],
 ) {
 
     if ui.agent_menu_open {
@@ -16,11 +17,14 @@ pub(super) fn render_overlays(
         let mw = (w - 32.).clamp(240., 348.);
         let row_h = 36.;
         let top_seg_h = 80.;
-        let visible = items.len().min(((ui.height - 144.) / row_h).clamp(1., 9.) as usize);
-        let start = ui.agent_index.saturating_sub(visible / 2).min(items.len() - visible);
+        let capacity = (1 + AgentKind::all_agents().len()).min(((ui.height - 144.) / row_h).clamp(1., 9.) as usize);
+        let visible = items.len().clamp(1, capacity);
+        let start = ui.agent_index.saturating_sub(visible / 2).min(items.len().saturating_sub(visible));
         let mh = top_seg_h + visible as f32 * row_h + 12. + crate::ui::menu::FOOTER;
         let mx = ((w - mw) * 0.5).round();
-        let my = ((ui.height - mh) * 0.5 + ui.menu_motion.rise).round();
+        // Keep the search field stationary while the results shrink.
+        let full_height = mh + (capacity - visible) as f32 * row_h;
+        let my = ((ui.height - full_height) * 0.5 + ui.menu_motion.rise).round();
         let layer = draw.add_layer(None);
         layer.push_rect(0.,0.,w,ui.height,rgba_hex(0,0.38));
         layer.push_shadow(mx, my, mw, mh, 10.0, 12.0, rgba_hex(0x000000, 0.5));
@@ -39,64 +43,27 @@ pub(super) fn render_overlays(
             target: HitTarget::AgentMenuOverlay,
         });
 
-        layer.push_text(atlas,"新建面板",mx+16.,my+12.,14.,TEXT_PRIMARY,1.,false,true,None);
-        let track_r = [mx + 8.0, my + 42.0, mw - 16.0, 28.0];
-        layer.push_rounded_rect(
-            track_r[0],
-            track_r[1],
-            track_r[2],
-            track_r[3],
-            7.0,
-            rgba_hex(BG_L1, 1.0),
-            0.0,
-            [0.0; 4],
-        );
-        let modes = AgentLaunchPlacement::MODES;
-        let seg_pad = 3.0;
-        let n = modes.len() as f32;
-        let seg_w = (track_r[2] - seg_pad * 2.0 - (n - 1.0) * 2.0) / n;
-        for (i, m) in modes.iter().enumerate() {
-            let sr = [
-                track_r[0] + seg_pad + i as f32 * (seg_w + 2.0),
-                track_r[1] + seg_pad,
-                seg_w,
-                track_r[3] - seg_pad * 2.0,
-            ];
-            let active = ui.agent_placement == *m;
-            let hov = point_in_rect(ui.hover_pos, sr);
-            if hov && !active {
-                layer.push_rounded_rect(
-                    sr[0],
-                    sr[1],
-                    sr[2],
-                    sr[3],
-                    5.0,
-                    rgba_hex(BG_L2, 1.0),
-                    0.0,
-                    [0.0; 4],
-                );
-            }
-            if active {
-                let left = track_r[0]+seg_pad+ui.menu_motion.column(i)*(seg_w+2.);
-                layer.push_rounded_rect(left,sr[1],sr[2],sr[3],5.,rgba_hex(BG_HOVER,1.),0.,[0.;4]);
-            }
-            let lw = atlas.measure_text_width_bold(m.label(), 11.0, false, active);
-            layer.push_text(
-                atlas,
-                m.label(),
-                sr[0] + (sr[2] - lw) * 0.5,
-                text_y_centered(sr[1], sr[3], 11.0),
-                11.0,
-                if active { TEXT_PRIMARY } else { TEXT_MUTED },
-                1.0,
-                false,
-                active,
-                None,
-            );
-            hits.push(HitRegion {
-                rect: sr,
-                target: HitTarget::AgentPlacementMode(*m),
-            });
+        let title = match ui.agent_placement {
+            AgentLaunchPlacement::Auto => "新建面板",
+            AgentLaunchPlacement::Stack => "新建堆叠面板",
+            AgentLaunchPlacement::Floating => "新建悬浮面板",
+        };
+        layer.push_text(atlas,title,mx+16.,my+12.,14.,TEXT_PRIMARY,1.,false,true,None);
+        layer.push_rounded_rect(mx+10.,my+39.,mw-20.,32.,6.,rgba_hex(BG_L1,1.),1.,rgba_hex(ACCENT_PRIMARY,0.48));
+        let mut text = ui.agent_query.clone();
+        if let Some((pre,_)) = &ui.ime_preedit { text.push_str(pre); }
+        while !text.is_empty() && atlas.measure_text_width(&text,13.,false) > mw-44. {
+            text.remove(0);
+        }
+        let x = mx+20.;
+        let y = my+46.;
+        let cx = x+atlas.measure_text_width(&text,13.,false);
+        layer.push_text(atlas,if text.is_empty() {"搜索 Shell 或 Agent"} else {&text},
+            x,y,13.,if text.is_empty(){TEXT_MUTED}else{TEXT_PRIMARY},1.,false,false,Some(mw-40.));
+        layer.push_rect(cx,y,1.5,17.,rgba_hex(ACCENT_PRIMARY,1.));
+        *ime = [cx,y,1.5,17.];
+        if items.is_empty() {
+            layer.push_text(atlas,"没有匹配项",x,my+top_seg_h+12.,12.,TEXT_MUTED,1.,false,false,None);
         }
         layer.push_rect(
             mx + 10.0,
@@ -125,10 +92,7 @@ pub(super) fn render_overlays(
             }
             let icon_x=mx+18.;
             if !ui.ascii_icons {
-                if *ag==AgentKind::Shell {
-                    layer.push_text(atlas,">_",icon_x,text_y_centered(ry,rr[3],13.),13.,
-                        TEXT_SECONDARY,1.,true,true,None);
-                } else if !draw_agent_mark(layer,atlas,*ag,false,[icon_x,ry+rr[3]*0.5],16.,1.) {
+                if !draw_agent_mark(layer,atlas,*ag,false,[icon_x,ry+rr[3]*0.5],16.,1.) {
                     layer.push_text(atlas,"◇",icon_x,text_y_centered(ry,rr[3],15.),15.,
                         TEXT_SECONDARY,1.,false,false,None);
                 }
@@ -180,7 +144,7 @@ pub(super) fn render_overlays(
             ("Alt+P / 1–9", "面板列表 / 按当前工程面板编号跳转"),
             ("列表 · r / f / h", "重命名 / 分支 / 交接给其他 Agent"),
             ("F2 / Alt+Shift+F", "重命名当前面板 / 创建分支"),
-            ("Alt+A / T", "新建面板 / 新建堆叠，h/l 选方式"),
+            ("Alt+A / T", "搜索新建面板 / 新建堆叠"),
             ("Alt+[ / ]", "上一层 / 下一层"),
             ("Alt+, / . / 0", "上一布局 / 下一布局 / 恢复递进分屏"),
             ("Alt+F / Alt+V", "悬浮或放回 / 显隐悬浮层"),

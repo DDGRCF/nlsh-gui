@@ -145,6 +145,9 @@ impl SessionClient {
         };
         Ok(())
     }
+    pub fn has_session(&self) -> bool {
+        self.instance.is_some()
+    }
     pub fn status(&self) -> &str {
         self.status
     }

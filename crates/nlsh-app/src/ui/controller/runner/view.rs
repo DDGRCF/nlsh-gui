@@ -428,13 +428,12 @@ pub fn render(
             1.,
         );
         if r.input && grid.cursor_visible && grid.cursor_col < cols && grid.cursor_row < rows {
-            layer.push_rect(
+            let [x, y, width, height] = grid.cursor_rect(
                 cx + 10. + grid.cursor_col as f32 * atlas.mono_cell_w,
                 cy + 8. + grid.cursor_row as f32 * atlas.mono_line_h,
-                2.,
-                atlas.mono_line_h,
-                rgba_hex(ACCENT_PRIMARY, 1.),
+                atlas.mono_cell_w, atlas.mono_line_h,
             );
+            layer.push_rect(x, y, width, height, rgba_hex(ACCENT_PRIMARY, 1.));
         }
         hits.push(HitRegion {
             rect: console,

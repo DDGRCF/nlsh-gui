@@ -40,8 +40,11 @@ impl CockpitApp {
         self.ui.ime_preedit = None;
         let tx = self.async_tx.clone();
         let wake = self.wake_cb.clone();
+        let history = self.ssh_history.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(AsyncResult::Hosts(id, hosts()));
+            let mut names = hosts();
+            history.order_hosts(&mut names);
+            let _ = tx.send(AsyncResult::Hosts(id, names));
             wake();
         });
     }
@@ -170,7 +173,8 @@ impl CockpitApp {
         let x = 16. + r.grid.cursor_col as f32 * atlas.mono_cell_w;
         let y = TOP_BAR_H + 16. + r.grid.cursor_row as f32 * atlas.mono_line_h;
         if r.ready && r.grid.cursor_visible && r.grid.display_offset == 0 {
-            l.push_rect(x, y, 1.8, atlas.mono_line_h, rgba_hex(color, 1.));
+            let [cx, cy, width, height] = r.grid.cursor_rect(x, y, atlas.mono_cell_w, atlas.mono_line_h);
+            l.push_rect(cx, cy, width, height, rgba_hex(color, 1.));
             if let Some((text, _)) = &self.ui.ime_preedit {
                 l.push_text(
                     atlas,

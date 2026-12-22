@@ -198,7 +198,7 @@ impl Palette {
         if !q.is_empty() {
             self.rows.sort_by_key(|&i| {
                 let key = &self.entries[i].2;
-                (!key.starts_with(&q), !key.contains(&q), key.len())
+                (key != &q, !key.starts_with(&q), !key.contains(&q), if self.is_hosts { 0 } else { key.len() })
             });
         }
     }
@@ -383,7 +383,7 @@ fn fuzzy_command_and_async_file_results() {
 #[test]
 fn direct_ssh_target_precedes_fuzzy_matches() {
     let mut p = Palette::new(None);
-    p.hosts(vec!["dev-prod".into()]);
+    p.hosts(vec!["dev-prod".into(), "dev2".into()]);
     p.type_text("dev");
     assert!(matches!(p.selected(0),Some(Connect(s)) if s=="dev"));
     assert!(matches!(p.selected(1),Some(Connect(s)) if s=="dev-prod"));

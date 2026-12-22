@@ -95,6 +95,7 @@ impl CockpitApp {
         if self.panes.contains_key(&id)
             && self.layout.apply_ui(id, UiOp::Focus, None, None, None, None).is_ok()
         {
+            if self.ui.explorer.active { self.ui.explorer.close(); }
             if let Some(before) = reveal {
                 self.layout.commit_layout(&before, "调出面板");
             }

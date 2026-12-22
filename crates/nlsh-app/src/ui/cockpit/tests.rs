@@ -64,6 +64,8 @@ fn pane_edges_track_sidebar_dock_and_banner_on_every_frame() {
 #[test]
 fn agent_mark_replaces_repeated_name_but_keeps_manual_titles() {
     let mut rec = nlsh_layout::PaneRecord::new(PaneId(1), ".".into());
+    assert!(matches!(agent_mark(AgentKind::Shell, false), Some(AgentMark::Terminal)));
+    assert!(agent_mark(AgentKind::Shell, true).is_none());
     rec.agent = AgentKind::Codex;
     rec.l2_title = Some("Codex 会话".into());
     assert!(agent_mark(rec.agent, false).is_some());
@@ -161,11 +163,9 @@ fn render_cockpit_produces_hits_for_actions_and_agent_menu() {
     let out = render_cockpit(&mut atlas, &layout, &registry, &grids, &telemetry, &ui, 1000);
     assert!(out.hits.iter().any(|h| matches!(h.target, HitTarget::HelpToggle)));
     assert!(out.hits.iter().any(|h| matches!(h.target, HitTarget::PaneClose(_))));
-    let modes: Vec<_> = out.hits.iter().filter_map(|hit| match hit.target {
-        HitTarget::AgentPlacementMode(mode) => Some(mode.label()),
-        _ => None,
-    }).collect();
-    assert_eq!(modes, ["自动", "堆叠", "悬浮"]);
+    assert!(out.hits.iter().any(|h| matches!(h.target, HitTarget::SpawnAgent(AgentKind::Shell))));
+    let menu = out.hits.iter().find(|h| matches!(h.target, HitTarget::AgentMenuOverlay)).unwrap();
+    assert!(point_in_rect(Some((out.ime_cursor_rect[0], out.ime_cursor_rect[1])), menu.rect));
     assert_eq!(ui.agent_placement, AgentLaunchPlacement::Auto);
     assert_eq!(out.pane_body_rects.len(), 2);
 }

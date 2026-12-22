@@ -33,12 +33,13 @@ pub(super) fn accepts(surface: Surface, key: &Key, mods: Mods) -> bool {
         return true;
     }
     if mods == Mods::SHIFT {
-        return matches!(surface, Workspace | Editor | Explorer | Git);
+        return matches!(surface, Workspace | Editor | Explorer | Git | Launcher);
     }
     if mods == Mods::CONTROL {
         return match surface {
             Workspace => true,
             Settings => letter(key, "v"),
+            Launcher => letter(key, "np") || matches!(key, Key::Named(NamedKey::Enter)),
             Editor => letter(key, "av") || matches!(key, Key::Named(NamedKey::Enter)),
             Explorer => letter(key, "anpf") || matches!(key, Key::Named(NamedKey::Enter)),
             Git => letter(key, "np"),
@@ -66,7 +67,7 @@ pub(super) fn accepts(surface: Surface, key: &Key, mods: Mods) -> bool {
         Project => letter(key, "w"),
         Notices => letter(key, "n"),
         Picker => letter(key, "p"),
-        Explorer => letter(key, "egpnbw") || matches!(key, Key::Named(NamedKey::Space)),
+        Explorer => letter(key, "egpnbwhjkl123456789") || matches!(key, Key::Named(NamedKey::Space)),
         Git => letter(key, "g"),
         Help => help(key, mods),
         Settings | Editor | Palette | Remote => false,
@@ -96,6 +97,12 @@ mod tests {
             assert!(accepts(Workspace, &ch(c), Mods::ALT | Mods::SHIFT));
             assert!(!accepts(Launcher, &ch(c), Mods::ALT | Mods::SHIFT));
         }
+        for c in ["h", "j", "k", "l", "1", "9"] {
+            assert!(accepts(Explorer, &ch(c), Mods::ALT));
+            assert!(!accepts(Explorer, &ch(c), Mods::ALT | Mods::SHIFT));
+        }
+        assert!(accepts(Launcher, &ch("H"), Mods::SHIFT));
+        assert!(accepts(Launcher, &ch("n"), Mods::CONTROL));
         assert!(!accepts(Project, &ch("n"), Mods::ALT));
         assert!(!accepts(Picker, &ch("f"), Mods::CONTROL));
         assert!(!accepts(Notices, &ch("a"), Mods::ALT));

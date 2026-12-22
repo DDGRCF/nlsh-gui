@@ -25,7 +25,7 @@ for kind in index cache; do
     cp -Ru "${CARGO_HOME:-$HOME/.cargo}"/registry/"$kind"/index.crates.io-* "$cache/cargo/registry/$kind/"
 done
 
-git archive "$sha" Cargo.lock Cargo.toml .cargo/config.toml crates config integrations packaging |
+git archive "$sha" Cargo.lock Cargo.toml .cargo/config.toml crates config integrations packaging scripts/install.sh |
     "$runtime" run --rm -i --network=none "${user_args[@]}" \
         -v "$cache:/build:Z" -e RUST_ROOT="/build/$toolchain" -e HOME=/tmp -e CARGO_HOME=/build/cargo -e CARGO_TARGET_DIR=/build/target \
         -e CARGO_BUILD_JOBS=1 -e CMAKE_BUILD_PARALLEL_LEVEL=1 -e MAKEFLAGS=-j1 \

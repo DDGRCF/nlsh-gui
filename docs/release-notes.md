@@ -1,12 +1,13 @@
-## 运行中心只支持 VS Code Task
+## 新建面板与终端
 
-- `Alt+R` 只读取 `.vscode/tasks.json`。移除 Launch、组合启动、E 编辑入口和 Neovim 集成。已有的 `launch.json` 文件会保留。如果之前从 Launch 启动程序，请在 tasks.json 中添加 shell 或 process 任务。
-- 保留 `dependsOn` 串并行依赖、变量展开、内置终端、退出码和日志交接。[任务配置示例](https://github.com/DDGRCF/nlsh-gui/blob/v0.1.6/docs/usage.md#任务依赖)
+- 按 `Alt+A` 后可直接输入名称搜索 Shell 和已安装的 Agent，用方向键选择；`Ctrl+Enter` 新建悬浮面板，`Alt+T` 从终端新建堆叠面板。
+- Shell 标题栏使用终端图标；光标默认为竖线，终端程序仍可切换块状或下划线光标。
+- 在文件树或过滤框中可用 `Alt+1…9` 或 `Alt+h/j/k/l` 切换面板。改善 X11 输入法在切换输入区域时的处理。
+- 远程主机列表根据当前会话成功连接的记录排序，失败和自动重连不计入。
 
-## 目录和剪贴板
+## 安装与更新
 
-- `Alt+E` 临时展开目录时，工作区同步调整宽度。退出后恢复原来的侧栏状态。折叠时 Agent 图标下方不再重复显示名称。
-- 在终端面板拖选文字后，可在另一个面板按鼠标中键粘贴。选区使用 PRIMARY，`Ctrl+Shift+C/V` 使用独立的系统剪贴板。
-- Wayland 优先使用 wl-clipboard，X11 依次尝试 xclip 和 xsel。中键粘贴需要桌面支持 PRIMARY。
+- 新增 `nlsh-gui update`，支持 `--with-model`、`--model-only` 和 `--rollback`。旧版可继续用 `nlsh-gui-update` 升级。
+- 安装和更新显示步骤、下载进度、校验结果和版本变化。已有会话继续运行原版本，新会话使用新版。
 
-适用于 Ubuntu 22.04、24.04 和 Fedora 42、43 的 x86_64 桌面。已有用户可执行 `nlsh-gui-update`，再用 `nlsh-gui --session preview-016` 打开新会话。已运行的会话继续使用原版本。
+适用于 Ubuntu 22.04、24.04 和 Fedora 42、43 的 x86_64 桌面。已有用户可执行 `nlsh-gui-update`，再用 `nlsh-gui --session preview` 打开新会话。

@@ -157,6 +157,13 @@ fn snapshot(vt: &AlacrittyVtBackend) -> Vec<u8> {
         }
     }
     let _ = write!(s, "\x1b[0m\x1b[{};{}H", g.cursor_row + 1, g.cursor_col + 1);
+    // Preserve application-selected cursor shapes across a detach and reattach.
+    use alacritty_terminal::vte::ansi::CursorShape;
+    s.push_str(match g.cursor_shape {
+        CursorShape::Block | CursorShape::HollowBlock => "\x1b[2 q",
+        CursorShape::Underline => "\x1b[4 q",
+        _ => "\x1b[6 q",
+    });
     if !g.cursor_visible {
         s.push_str("\x1b[?25l");
     }

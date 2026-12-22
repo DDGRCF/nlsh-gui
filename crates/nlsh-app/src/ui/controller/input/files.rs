@@ -134,6 +134,19 @@ impl CockpitApp {
             return true;
         }
         if !self.ui.explorer.active { return false; }
+        if alt && !ctrl && ch.len() == 1 && "hjkl123456789".contains(ch) {
+            if let Ok(n) = ch.parse::<u32>() {
+                if self.layout.contains(PaneId(n)) {
+                    self.choose_pane(PaneId(n));
+                }
+            } else {
+                self.ui.explorer.close();
+                self.pane_direction_key(key, repeat);
+                // At a layout edge the current pane still needs keyboard focus.
+                self.activate_terminal();
+            }
+            return true;
+        }
         if alt && (matches!(key, Key::Named(NamedKey::Space)) || matches!(ch.to_ascii_lowercase().as_str(), "g" | "p" | "n" | "b" | " ")) {
             self.ui.explorer.close();
             return false;

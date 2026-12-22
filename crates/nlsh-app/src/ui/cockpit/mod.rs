@@ -25,17 +25,6 @@ pub enum AgentLaunchPlacement {
     Floating,
 }
 
-impl AgentLaunchPlacement {
-    pub(super) const MODES: [Self; 3] = [Self::Auto, Self::Stack, Self::Floating];
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Auto => "自动",
-            Self::Stack => "堆叠",
-            Self::Floating => "悬浮",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LiveRouteHint {
     Bash,
@@ -141,7 +130,6 @@ pub enum HitTarget {
     ShortcutLock,
     LayoutHistory { redo: bool },
     AgentMenuOverlay,
-    AgentPlacementMode(AgentLaunchPlacement),
     SpawnAgent(AgentKind),
     BannerConfirm,
     BannerCancel,
@@ -188,6 +176,7 @@ pub struct UiState {
     pub toast: Option<(String, u32, u64)>,
     pub agent_menu_open: bool,
     pub agent_index: usize,
+    pub agent_query: String,
     pub agent_choices: Vec<AgentKind>,
     pub locked_panes: std::collections::HashSet<PaneId>,
     pub agent_placement: AgentLaunchPlacement,
@@ -288,6 +277,7 @@ impl Default for UiState {
             toast: None,
             agent_menu_open: false,
             agent_index: 0,
+            agent_query: String::new(),
             agent_choices: std::iter::once(AgentKind::Shell).chain(AgentKind::all_agents().iter().copied()).collect(),
             locked_panes: Default::default(),
             agent_placement: AgentLaunchPlacement::Auto,
@@ -404,20 +394,42 @@ pub(super) fn pane_badge(
     w
 }
 
-// Stable codepoints in the bundled Sidekick Icons font (Lobe Icons).
-pub(super) fn agent_mark(agent:AgentKind,ascii:bool)->Option<&'static str> {
+pub(super) enum AgentMark {
+    Terminal,
+    Glyph(&'static str),
+}
+
+pub(super) fn agent_mark(agent: AgentKind, ascii: bool) -> Option<AgentMark> {
     if ascii {return None;}
-    Some(match agent.as_str(){
+    if agent == AgentKind::Shell { return Some(AgentMark::Terminal); }
+    // Stable codepoints in the bundled Sidekick Icons font (Lobe Icons).
+    Some(AgentMark::Glyph(match agent.as_str(){
         "codex"=>"\u{f5000}", "claude"=>"\u{f5001}", "copilot"|"githubcopilot"=>"\u{f5002}",
         "cursor"=>"\u{f5003}", "opencode"=>"\u{f5004}", "agy"|"antigravity"=>"\u{f5005}",
         "grok"=>"\u{f5006}", "pi"=>"\u{f5007}", "devin"=>"\u{f5008}", _=>return None,
-    })
+    }))
 }
 
 pub(super) fn draw_agent_mark(layer:&mut DrawLayer,atlas:&mut GlyphAtlas,agent:AgentKind,ascii:bool,
     [x,mid]:[f32;2],size:f32,alpha:f32)->bool {
     let Some(mark)=agent_mark(agent,ascii) else{return false;};
-    layer.push_text(atlas,mark,x,text_y_centered(mid-size,size*2.,size),size,agent_color(agent),alpha,false,false,None);
+    match mark {
+        AgentMark::Glyph(glyph) => {
+            layer.push_text(atlas,glyph,x,text_y_centered(mid-size,size*2.,size),size,agent_color(agent),alpha,false,false,None);
+        }
+        AgentMark::Terminal => {
+            // Draw the prompt inside the same square as a brand glyph, independent of the user font.
+            let unit = size / 16.;
+            let ink = rgba_hex(ACCENT_PRIMARY, alpha);
+            layer.push_rounded_rect(x, mid-6.5*unit, size, 13.*unit, 3.*unit,
+                rgba_hex(ACCENT_PRIMARY, 0.09*alpha), 1.25*unit, ink);
+            for i in -3i32..=3 {
+                let dx = 6. - i.abs() as f32 * 0.8;
+                layer.push_rect(x+dx*unit, mid+(i as f32*0.8-0.5)*unit, 1.8*unit, 1.1*unit, ink);
+            }
+            layer.push_rect(x+8.5*unit, mid+2.*unit, 4.*unit, 1.4*unit, ink);
+        }
+    }
     true
 }
 
@@ -926,13 +938,14 @@ pub fn render_cockpit(
             if grid.cursor_visible && grid.cursor_row < vis_rows && grid.cursor_col < vis_cols {
                 let cur_x = body_x + grid.cursor_col as f32 * cw;
                 let cur_y_px = body_y + grid.cursor_row as f32 * lh;
-                let cursor_col = if matches!(ui.focus_target, FocusTarget::PaneTerminal(id) if id == pane_id)
+                let cursor_col = if ui.window_focused && !ui.agent_menu_open && !ui.explorer.active && matches!(ui.focus_target, FocusTarget::PaneTerminal(id) if id == pane_id)
                 {
                     rgba_hex(agent_color(agent), 0.78 * appear_t)
                 } else {
                     rgba_hex(TEXT_MUTED, 0.35 * appear_t)
                 };
-                layer.push_rect(cur_x, cur_y_px + 1.0, cw.max(2.0), lh - 2.0, cursor_col);
+                let [x, y, width, height] = grid.cursor_rect(cur_x, cur_y_px, cw, lh);
+                layer.push_rect(x, y, width, height, cursor_col);
             }
 
             // 历史滚屏回底悬浮胶囊
@@ -975,7 +988,7 @@ pub fn render_cockpit(
                 });
             }
             // TUI 可能关闭硬件光标，但 PTY 仍提供逻辑行列。
-            if ui.focus_target == FocusTarget::PaneTerminal(pane_id) && ui.projects.editor.is_none() {
+            if ui.focus_target == FocusTarget::PaneTerminal(pane_id) && ui.projects.editor.is_none() && !ui.agent_menu_open && !ui.explorer.active {
                 let mut x = body_x + (grid.cursor_col as f32 * cw).min((vis_w - cw).max(0.));
                 let y = body_y + (grid.cursor_row as f32 * lh).min((vis_h - lh).max(0.));
                 if let Some((pre, cursor)) = &ui.ime_preedit {
@@ -1092,6 +1105,7 @@ pub fn render_cockpit(
         ui,
         w,
         &mut hits,
+        &mut ime_cursor_rect,
     );
 
     if ui.projects.selected.is_some() || ui.projects.editor.is_some() {

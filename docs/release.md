@@ -2,12 +2,12 @@
 
 ## 用户更新
 
-安装 v0.1.1 或更新版本后执行 `nlsh-gui-update`，在源码目录也可以执行 `make update`。安装器先获取 SHA256SUMS，当前包的摘要一致就跳过程序下载。已有默认模型的安装会同步校验目标版本的权重。首次安装用 `--with-model`，仅添加模型用 `--model-only`。
+执行 `nlsh-gui update`，旧版可继续使用 `nlsh-gui-update`，在源码目录也可以执行 `make update`。安装器先获取 SHA256SUMS，当前包的摘要一致就跳过程序下载。已有默认模型的安装会同步校验目标版本的权重。首次安装用 `--with-model`，仅添加模型用 `--model-only`。
 
 ```bash
-nlsh-gui-update
-nlsh-gui-update --rollback
-NLSH_VERSION=v0.1.1 nlsh-gui-update
+nlsh-gui update
+nlsh-gui update --rollback
+NLSH_VERSION=v0.1.1 nlsh-gui update
 ```
 
 安装目录默认在 `~/.local/opt/nlsh-gui/`，每个版本按版本号和摘要单独存放。current 和 previous 指向当前和前一个版本。回滚使用本地文件，不下载程序。模型按文件名共享，更新不会清除旧权重和用户配置。使用 `nlsh-gui --session preview` 打开新的宿主查看更新。不要为升级强制结束用户会话。

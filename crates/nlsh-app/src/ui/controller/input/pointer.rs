@@ -131,11 +131,11 @@ impl CockpitApp {
 
         // A second click can arrive before the closed launcher is redrawn.
         if !self.ui.agent_menu_open && matches!(target,
-            HitTarget::AgentPlacementMode(_) | HitTarget::SpawnAgent(_)) {
+            HitTarget::SpawnAgent(_)) {
             return;
         }
         if self.ui.agent_menu_open && !matches!(target, HitTarget::AgentMenuOverlay
-            | HitTarget::AgentPlacementMode(_) | HitTarget::SpawnAgent(_)) {
+            | HitTarget::SpawnAgent(_)) {
             self.ui.agent_menu_open = false;
             return;
         }
@@ -271,8 +271,8 @@ impl CockpitApp {
             HitTarget::AgentMenuBtn => self.toggle_launcher(),
             HitTarget::ShortcutLock => self.toggle_shortcut_lock(),
             HitTarget::LayoutHistory { redo } => self.navigate_layout(redo),
-            HitTarget::AgentPlacementMode(mode) => self.ui.agent_placement = mode,
-            HitTarget::SpawnAgent(ag) => self.launch_selected(ag),
+            HitTarget::SpawnAgent(ag) if self.ui.agent_choices.contains(&ag) => self.launch_selected(ag),
+            HitTarget::SpawnAgent(_) => {}
             HitTarget::BannerConfirm => self.confirm_inline_banner(false),
             HitTarget::BannerSecondary => self.confirm_inline_banner(true),
             HitTarget::BannerCancel => self.cancel_dock_queue(),
