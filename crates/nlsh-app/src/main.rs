@@ -379,6 +379,9 @@ fn main() -> Result<()> {
 }
 
 fn run_render_preview(out_dir: &Path, ascii_icons: bool) -> Result<()> {
+    if let Ok(theme_id) = std::env::var("NLSH_PREVIEW_THEME") {
+        theme::set_active(&theme_id);
+    }
     let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()

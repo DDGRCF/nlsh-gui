@@ -112,7 +112,7 @@ impl Menu {
                             && ui
                                 .settings
                                 .as_ref()
-                                .is_some_and(|e| e.row == 5 && !e.model_locked))
+                                .is_some_and(|e| e.row == super::settings::MODEL_ROW && !e.model_locked))
                 }
                 Key::Character(c) if c == "f" => self == Files,
                 Key::Character(c) if c == "a" => matches!(self, Edit | Handoff | Files | Search),

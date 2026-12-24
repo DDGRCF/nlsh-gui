@@ -108,7 +108,7 @@ impl CockpitApp {
             Item::Model => {
                 self.open_settings();
                 if let Some(e) = &mut self.ui.settings {
-                    e.row = 5;
+                    e.row = settings::MODEL_ROW;
                 }
             }
             Item::Launch => self.toggle_launcher(),

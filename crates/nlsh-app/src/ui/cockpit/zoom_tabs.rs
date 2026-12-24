@@ -91,9 +91,9 @@ pub(super) fn render(
             mw,
             22.,
             5.,
-            rgba_hex(if hover { BG_HOVER } else { BG_L2 }, alpha),
-            0.,
-            [0.; 4],
+            rgba_hex(if hover { BG_HOVER } else { BG_L3 }, alpha * 0.85),
+            0.75,
+            rgba_hex(BORDER_SUBTLE, alpha * 0.9),
         );
         layer.push_text(
             atlas,
@@ -125,25 +125,31 @@ pub(super) fn render(
         let rect = [x, middle - 12., step - 4., 24.];
         let hover = point_in_rect(ui.hover_pos, rect);
         if selected || hover {
-            layer.push_rounded_rect(
+            layer.push_gradient_rect(
                 x,
                 rect[1],
                 rect[2],
                 24.,
                 6.,
-                rgba_hex(if selected { BG_L2 } else { BG_HOVER }, alpha * 0.9),
-                0.,
-                [0.; 4],
+                rgba_hex(if selected { BG_L2 } else { BG_HOVER }, alpha * if selected { 0.95 } else { 0.72 }),
+                rgba_hex(if selected { BG_L1_FOCUSED } else { BG_L2 }, alpha * if selected { 0.9 } else { 0.65 }),
+                if selected { 0.75 } else { 0.0 },
+                if selected { rgba_hex(BORDER_SUBTLE, alpha * 0.9) } else { [0.; 4] },
+                if selected { 0.045 } else { 0.0 },
             );
         }
         let accent = focus_edge_color(rec.agent);
         if selected {
-            layer.push_rect(
-                x + 7.,
-                y + height - 2.,
-                step - 18.,
+            let ind_w = ((rect[2] - 16.) * 0.62).clamp(16., 64.);
+            layer.push_rounded_rect(
+                x + (rect[2] - ind_w) * 0.5,
+                y + height - 2.5,
+                ind_w,
                 1.5,
-                rgba_hex(accent, alpha * 0.85),
+                0.75,
+                rgba_hex(accent, alpha * 0.88),
+                0.,
+                [0.; 4],
             );
         }
         if ui.notices.unread(id) {

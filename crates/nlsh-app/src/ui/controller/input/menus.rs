@@ -20,13 +20,13 @@ impl CockpitApp {
     pub(in crate::ui::controller) fn adjust_settings(&mut self, action: usize) {
         let Some(mut editor) = self.ui.settings.take() else { return };
         match action {
-            0..=11 => editor.step(action/2, if action%2 == 0 { -1 } else { 1 }),
-            12 => editor.draft = settings::Appearance::default(),
-            13 => {
+            0..=13 => editor.step(action/2, if action%2 == 0 { -1 } else { 1 }),
+            14 => editor.draft = settings::Appearance::default(),
+            15 => {
                 editor.before.apply(&mut self.atlas, &mut self.ui);
                 return;
             }
-            14 => match editor.draft.save(&settings::path()) {
+            16 => match editor.draft.save(&settings::path()) {
                 Ok(()) => {
                     let changed=editor.draft.model_enabled!=self.appearance.model_enabled || editor.draft.model_path!=self.appearance.model_path;
                     self.appearance = editor.draft;
@@ -49,7 +49,7 @@ impl CockpitApp {
     pub(in crate::ui::controller) fn settings_key(&mut self, key: &Key, repeat: bool) {
         let Some(editor) = &mut self.ui.settings else { return };
         if self.mods==ModifiersState::CONTROL && matches!(key,Key::Character(c) if c.eq_ignore_ascii_case("v")) {
-            if editor.row==5 && !editor.model_locked && !repeat{
+            if editor.row == settings::MODEL_ROW && !editor.model_locked && !repeat {
                 let path=nlsh_core::config::expand_tilde(Path::new(clipboard_paste().unwrap_or_default().trim()));
                 if path.is_absolute() && path.extension().is_some_and(|s|s.eq_ignore_ascii_case("gguf")) && path.is_file(){
                     editor.draft.model_enabled=true;
@@ -61,15 +61,15 @@ impl CockpitApp {
         }
         let action = editor.row * 2;
         match key {
-            Key::Named(NamedKey::Enter) if !repeat => self.adjust_settings(14),
-            Key::Named(NamedKey::Escape) => self.adjust_settings(13),
+            Key::Named(NamedKey::Enter) if !repeat => self.adjust_settings(16),
+            Key::Named(NamedKey::Escape) => self.adjust_settings(15),
             Key::Named(NamedKey::ArrowLeft) => self.adjust_settings(action),
             Key::Named(NamedKey::ArrowRight) => self.adjust_settings(action+1),
-            Key::Named(NamedKey::ArrowDown | NamedKey::Tab) => editor.row = (editor.row+1)%6,
-            Key::Named(NamedKey::ArrowUp) => editor.row = (editor.row+5)%6,
+            Key::Named(NamedKey::ArrowDown | NamedKey::Tab) => editor.row = (editor.row + 1) % settings::ROW_COUNT,
+            Key::Named(NamedKey::ArrowUp) => editor.row = (editor.row + settings::ROW_COUNT - 1) % settings::ROW_COUNT,
             Key::Character(c) => match c.to_ascii_lowercase().as_str() {
-                "j" => editor.row = (editor.row+1)%6,
-                "k" => editor.row = (editor.row+5)%6,
+                "j" => editor.row = (editor.row + 1) % settings::ROW_COUNT,
+                "k" => editor.row = (editor.row + settings::ROW_COUNT - 1) % settings::ROW_COUNT,
                 "h" => self.adjust_settings(action),
                 "l" => self.adjust_settings(action+1),
                 _ => {}

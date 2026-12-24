@@ -121,7 +121,7 @@ nice -n 10 env CARGO_BUILD_JOBS=1 CMAKE_BUILD_PARALLEL_LEVEL=1 MAKEFLAGS=-j1 car
 
 同一会话在正常退出后，会记住目录栏开关、通知免打扰、窗口逻辑尺寸和最大化状态。上次停留在命名工程里，重启时会回到该工程，保留分屏、堆叠、隐藏、放大、焦点、手动标题和工作目录。每个位置启动新的 Shell，不会自动执行旧命令或重启 Agent。想从空桌面开始，可先按 `Alt+Shift+W` 收起工程，或在冷启动时显式指定 `--cwd`。桌面上的临时分屏、快捷键锁、弹窗和输入草稿只在宿主存活时保留。
 
-界面偏好按会话名保存到 `$XDG_STATE_HOME/nlsh-gui/views/`，未设置时使用 `~/.local/state/nlsh-gui/views/`。每约半秒检查一次变化，后台写入，正常退出时等待最后一次保存。`--no-persist` 和预览、冒烟测试、定时退出模式均不读写会话记录。字体、字号和动画偏好由外观设置单独管理。
+界面偏好按会话名保存到 `$XDG_STATE_HOME/nlsh-gui/views/`，未设置时使用 `~/.local/state/nlsh-gui/views/`。每约半秒检查一次变化，后台写入，正常退出时等待最后一次保存。`--no-persist` 和预览、冒烟测试、定时退出模式均不读写会话记录。主题、字体、字号和动画偏好由外观设置单独管理。
 
 新建面板、面板标题、侧栏和快速切换列表使用内置的 Sidekick Icons 单色图标。图形来自 Lobe Icons，授权见 [LICENSE.txt](../crates/nlsh-app/assets/agent-icons/LICENSE.txt)。ASCII 模式沿用文字标识。
 
@@ -133,7 +133,7 @@ nice -n 10 env CARGO_BUILD_JOBS=1 CMAKE_BUILD_PARALLEL_LEVEL=1 MAKEFLAGS=-j1 car
 
 ## 外观与模型设置
 
-点击顶栏“设置”或按 `Ctrl+,` 打开。可调整终端字体、界面字体、终端字号和面板动画。用 j/k 选择项目，h/l 或左右方向键调整。界面实时预览，Enter 保存，Esc 取消。点击“恢复默认”后需保存才会持久化。Ctrl+0 将临时缩放恢复为已保存字号。
+点击顶栏“设置”或按 `Ctrl+,` 打开。在「界面主题」一行可切换 12 款主题，默认使用 Obsidian。浅色主题有 Catppuccin Latte 和 Solarized Light。还可调整终端字体、界面字体、终端字号和面板动画。用 j/k 选择项目，h/l 或左右方向键调整。界面实时预览，Enter 保存，Esc 取消。点击“恢复默认”后需保存才会持久化。Ctrl+0 将临时缩放恢复为已保存字号。
 
 选中「面板模型」，用左右键切换开关，或用 `Ctrl+V` 粘贴兼容的本地 GGUF 绝对路径。自定义模型启用时，左键关闭并保留路径，右键恢复默认来源。保存后在后台切换。默认来源沿用配置文件或内置 v25。显式指定模型、端口、兼容模式或 `--no-model` 时，当前会话的模型选择由启动参数固定。
 

@@ -160,7 +160,7 @@ pub(super) fn render_command_dock(
 
     // 框内左侧：嵌入模式芯片 + 轻量目标标识 + 细竖线
     let mut dx = bar_x + 8.0;
-    let chip_h = 24.0;
+    let chip_h = 22.0;
     let chip_y = bar_y + (bar_h - chip_h) * 0.5;
     let lw = atlas.measure_text_width_bold(mode_lbl, 11.0, false, true);
     let mode_w = (lw + 16.0).max(48.0);
@@ -204,7 +204,7 @@ pub(super) fn render_command_dock(
         bar_y + 11.0,
         1.0,
         16.0,
-        rgba_hex(BORDER_SUBTLE, 0.85),
+        rgba_hex(BORDER_SUBTLE, 0.7),
     );
     dx += 10.0;
 
@@ -243,7 +243,7 @@ pub(super) fn render_command_dock(
             Some(input_avail),
         );
         if dock_focused {
-            layer.push_rect(text_x - 3.0, text_y, 2.0, 18.0, rgba_hex(ACCENT_PRIMARY, 1.0));
+            layer.push_rounded_rect(text_x - 3.0, text_y + 0.5, 2.0, 17.0, 1.0, rgba_hex(ACCENT_PRIMARY, 1.0), 0.0, [0.0; 4]);
         }
         ime_cursor_rect = [text_x, text_y, 2.0, 18.0];
     } else {
@@ -292,7 +292,7 @@ pub(super) fn render_command_dock(
             cx-=overflow;
         }
         if dock_focused {
-            layer.push_rect(cx, text_y, 2.0, 18.0, rgba_hex(ACCENT_PRIMARY, 1.0));
+            layer.push_rounded_rect(cx, text_y + 0.5, 2.0, 17.0, 1.0, rgba_hex(ACCENT_PRIMARY, 1.0), 0.0, [0.0; 4]);
         }
         ime_cursor_rect = [cx, text_y, 2.0, 18.0];
         if !after.is_empty() {

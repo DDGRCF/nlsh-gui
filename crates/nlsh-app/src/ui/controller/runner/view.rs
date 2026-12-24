@@ -60,17 +60,29 @@ pub fn toolbar(
     let x = *lx;
     let a = [x, 5., 26., 24.];
     let b = [x + 26., 5., width - 26., 24.];
-    let hover = point_in_rect(ui.hover_pos, a) || point_in_rect(ui.hover_pos, b);
-    layer.push_rounded_rect(
+    let hover_a = point_in_rect(ui.hover_pos, a);
+    let hover_b = point_in_rect(ui.hover_pos, b);
+    let hover = hover_a || hover_b;
+    layer.push_gradient_rect(
         x,
         5.,
         width,
         24.,
         6.,
-        rgba_hex(accent, if hover { 0.16 } else { 0.045 }),
-        0.,
-        [0.; 4],
+        rgba_hex(accent, if hover { 0.22 } else { 0.12 }),
+        rgba_hex(accent, if hover { 0.13 } else { 0.06 }),
+        0.75,
+        rgba_hex(accent, if hover { 0.45 } else { 0.26 }),
+        0.04,
     );
+    if hover_a {
+        layer.push_rounded_rect(x + 1., 6., 24., 22., 5., rgba_hex(accent, 0.18), 0., [0.; 4]);
+    } else if hover_b && width > 54. {
+        layer.push_rounded_rect(x + 26., 6., width - 27., 22., 5., rgba_hex(accent, 0.14), 0., [0.; 4]);
+    }
+    if width > 54. {
+        layer.push_rect(x + 25.5, 9., 1., 16., rgba_hex(accent, 0.22));
+    }
     if live {
         layer.push_rounded_rect(x + 9., 13., 8., 8., 4., rgba_hex(accent, 1.), 0., [0.; 4]);
     } else {

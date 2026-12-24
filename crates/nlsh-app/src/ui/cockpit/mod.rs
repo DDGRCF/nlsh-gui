@@ -380,10 +380,17 @@ pub(super) fn pane_badge(
     let y = center_y - 8.5;
     let text = id.0.to_string();
     let tw = atlas.measure_text_width_bold(&text, 11.0, false, true);
-    layer.push_rounded_rect(
-        x, y, w, 17.0, 5.0,
-        rgba_hex(color, alpha * if active { 0.22 } else { 0.11 }),
-        0.0, [0.0; 4],
+    layer.push_gradient_rect(
+        x,
+        y,
+        w,
+        17.0,
+        5.0,
+        rgba_hex(color, alpha * if active { 0.26 } else { 0.13 }),
+        rgba_hex(color, alpha * if active { 0.16 } else { 0.08 }),
+        0.65,
+        rgba_hex(color, alpha * if active { 0.44 } else { 0.22 }),
+        if active { 0.05 } else { 0.0 },
     );
     layer.push_text(
         atlas, &text, x + (w - tw) * 0.5, text_y_centered(y, 17.0, 11.0),
@@ -736,8 +743,8 @@ pub fn render_cockpit(
                 hits.push(HitRegion { rect, target: HitTarget::StackTab(id) });
                 let hover = point_in_rect(ui.hover_pos, rect);
                 layer.push_rect(rect[0], y, rect[2], FOLDED_H,
-                    rgba_hex(if hover { BG_HOVER } else { BG_L2 }, 0.55 * appear_t));
-                layer.push_rect(rect[0], y + FOLDED_H - 1., rect[2], 1., rgba_hex(BORDER_SUBTLE, appear_t));
+                    rgba_hex(if hover { BG_HOVER } else { BG_L0 }, if hover { 0.72 } else { 0.42 } * appear_t));
+                layer.push_rect(rect[0], y + FOLDED_H - 1., rect[2], 1., rgba_hex(BORDER_SUBTLE, 0.65 * appear_t));
                 let record = registry.get(id);
                 let kind = record.map_or(AgentKind::Shell, |r| r.agent);
                 let x = px + term_pad_x;
@@ -840,7 +847,14 @@ pub fn render_cockpit(
                     _ => r.activity.zh_label(),
                 };
                 let sw = atlas.measure_text_width(status_s, 11.0, false);
-                if right_edge - sw > px + 110.0 {
+                let dot_sz = 5.0;
+                let dot_gap = 6.0;
+                let st_col = if r.activity == AgentActivity::Idle {
+                    if agent.is_agent() { STATUS_GREEN } else { TEXT_MUTED }
+                } else {
+                    activity_color(r.activity)
+                };
+                if right_edge - sw - dot_sz - dot_gap > px + 110.0 {
                     right_edge -= sw;
                     layer.push_text(
                         atlas,
@@ -848,11 +862,22 @@ pub fn render_cockpit(
                         right_edge,
                         text_y_centered(header_y, PANE_HEADER_H, 11.0),
                         11.0,
-                        if r.activity == AgentActivity::Idle { TEXT_MUTED } else { activity_color(r.activity) },
-                        0.92 * appear_t,
+                        if r.activity == AgentActivity::Idle { TEXT_MUTED } else { st_col },
+                        0.94 * appear_t,
                         false,
                         false,
                         None,
+                    );
+                    right_edge -= dot_gap + dot_sz;
+                    layer.push_rounded_rect(
+                        right_edge,
+                        header_y + (PANE_HEADER_H - dot_sz) * 0.5,
+                        dot_sz,
+                        dot_sz,
+                        dot_sz * 0.5,
+                        rgba_hex(st_col, if r.activity == AgentActivity::Idle && !agent.is_agent() { 0.6 } else { 0.92 } * appear_t),
+                        0.0,
+                        [0.0; 4],
                     );
                     right_edge -= 10.0;
                 }
@@ -868,15 +893,36 @@ pub fn render_cockpit(
             let mut hx = px + term_pad_x;
             let label_y = text_y_centered(header_y, PANE_HEADER_H, HEADER_FONT);
             if let Some(pos) = position {
-                let width = atlas.measure_text_width(&pos, 11., false);
+                let width = atlas.measure_text_width(&pos, 10.5, false) + 12.;
                 if right_edge - width > px + 90. {
                     right_edge -= width;
+                    let pill_y = header_y + (PANE_HEADER_H - 18.) * 0.5;
                     hits.push(HitRegion {
-                        rect: [right_edge - 4., header_y, width + 8., PANE_HEADER_H],
+                        rect: [right_edge - 2., header_y, width + 4., PANE_HEADER_H],
                         target: HitTarget::PaneList(pane_id),
                     });
-                    layer.push_text(atlas, &pos, right_edge, text_y_centered(header_y, PANE_HEADER_H, 11.),
-                        11., ACCENT_NL, appear_t, false, false, None);
+                    layer.push_rounded_rect(
+                        right_edge,
+                        pill_y,
+                        width,
+                        18.,
+                        5.,
+                        rgba_hex(BG_L3, 0.8 * appear_t),
+                        0.75,
+                        rgba_hex(BORDER_SUBTLE, 0.9 * appear_t),
+                    );
+                    layer.push_text(
+                        atlas,
+                        &pos,
+                        right_edge + 6.,
+                        text_y_centered(pill_y, 18., 10.5),
+                        10.5,
+                        TEXT_SECONDARY,
+                        appear_t,
+                        false,
+                        false,
+                        None,
+                    );
                     right_edge -= HEADER_GAP;
                 }
             }
@@ -1209,7 +1255,7 @@ pub(crate) fn terminal_cells(layer:&mut DrawLayer,atlas:&mut GlyphAtlas,grid:&Re
             let cell = &grid.cells[idx];
             let cx = body_x + c as f32 * cw;
             if cell.bg != default_bg {
-                layer.push_rect(cx, ry, cw, lh, rgba_u8(cell.bg, appear_t));
+                layer.push_rect(cx, ry, cw, lh, rgba_u8(resolve_term_fg(cell.bg), appear_t));
             }
             if let Some(((sr, sc), (er, ec))) = sel_range {
                 let ru = r as usize;
@@ -1219,7 +1265,7 @@ pub(crate) fn terminal_cells(layer:&mut DrawLayer,atlas:&mut GlyphAtlas,grid:&Re
                     || (ru == sr && ru < er && cu >= sc)
                     || (ru == er && ru > sr && cu <= ec);
                 if in_sel {
-                    layer.push_rect(cx, ry, cw, lh, rgba_hex(SELECTION_BG, 0.28 * appear_t));
+                    layer.push_rect(cx, ry, cw, lh, rgba_hex(SELECTION_BG, 0.22 * appear_t));
                 }
             }
             if cell.wide_spacer || cell.ch == ' ' || cell.ch == '\0' {
@@ -1229,7 +1275,7 @@ pub(crate) fn terminal_cells(layer:&mut DrawLayer,atlas:&mut GlyphAtlas,grid:&Re
                 let col = if pg.entry.is_color {
                     [1.0, 1.0, 1.0, text_alpha]
                 } else {
-                    rgba_u8(cell.fg, text_alpha)
+                    rgba_u8(resolve_term_fg(cell.fg), text_alpha)
                 };
                 layer.glyphs.push(GlyphInstance {
                     rect: [

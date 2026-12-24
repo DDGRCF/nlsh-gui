@@ -234,15 +234,17 @@ pub(super) fn render_top_bar(
     if rx > 264. {
         let rect = [lx, btn_y, 58., btn_h];
         let hover = point_in_rect(ui.hover_pos, rect);
-        layer.push_rounded_rect(
+        layer.push_gradient_rect(
             lx,
             btn_y,
             58.,
             btn_h,
             6.,
-            rgba_hex(ACCENT_PRIMARY, if hover { 0.16 } else { 0.055 }),
-            0.,
-            [0.; 4],
+            rgba_hex(if hover { BG_HOVER } else { BG_L2 }, if hover { 0.95 } else { 0.55 }),
+            rgba_hex(if hover { BG_L3 } else { BG_L1 }, if hover { 0.95 } else { 0.45 }),
+            0.75,
+            rgba_hex(if hover { BORDER_STRONG } else { BORDER_SUBTLE }, 0.85),
+            0.035,
         );
         layer.push_text(
             atlas,
@@ -273,22 +275,18 @@ pub(super) fn render_top_bar(
         let label = format!("{project}  ▾");
         let pw = atlas.measure_text_width_bold(&label, 11.5, false, true) + 20.;
         let rect = [lx, btn_y, pw, btn_h];
-        layer.push_rounded_rect(
+        let p_hov = point_in_rect(ui.hover_pos, rect);
+        layer.push_gradient_rect(
             lx,
             btn_y,
             pw,
             btn_h,
             6.,
-            rgba_hex(
-                ACCENT_PRIMARY,
-                if point_in_rect(ui.hover_pos, rect) {
-                    0.21
-                } else {
-                    0.10
-                },
-            ),
-            0.,
-            [0.; 4],
+            rgba_hex(ACCENT_PRIMARY, if p_hov { 0.24 } else { 0.14 }),
+            rgba_hex(ACCENT_PRIMARY, if p_hov { 0.14 } else { 0.08 }),
+            0.75,
+            rgba_hex(ACCENT_PRIMARY, if p_hov { 0.48 } else { 0.28 }),
+            0.04,
         );
         layer.push_text(
             atlas,
@@ -557,14 +555,18 @@ pub(super) fn render_pane_header_actions(
             [0.; 4],
         );
     }
-    for (dx, dy) in [(4., 8.), (8., 4.)] {
+    for (idx, (dx, dy)) in [(4., 8.), (8., 4.)].into_iter().enumerate() {
         layer.push_rounded_rect(
             right_edge + dx,
             btn_y + dy,
             9.,
             8.,
             1.5,
-            rgba_hex(BG_L2, 1.),
+            if idx == 1 {
+                rgba_hex(if hover { BG_HOVER } else { BG_L1_FOCUSED }, 1.)
+            } else {
+                [0.; 4]
+            },
             1.,
             rgba_hex(color, if hover || floating { 1. } else { 0.86 }),
         );

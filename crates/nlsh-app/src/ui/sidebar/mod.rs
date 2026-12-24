@@ -135,9 +135,9 @@ pub fn estimate_single_agent_quota_h(agent: AgentKind, telemetry: &TelemetrySnap
     let win_count = q.map(|qi| qi.windows.len().min(3)).unwrap_or(0);
     let has_summary = q.map(|qi| !qi.summary.is_empty()).unwrap_or(false);
     if win_count > 0 {
-        QUOTA_HEADING + win_count as f32 * QUOTA_ROW + if has_summary { 16.0 } else { 0.0 }
+        QUOTA_HEADING + win_count as f32 * QUOTA_ROW + if has_summary { 16.0 } else { 0.0 } + 10.0
     } else {
-        QUOTA_HEADING + 16.0 + SECTION_GAP
+        QUOTA_HEADING + 16.0 + SECTION_GAP + 10.0
     }
 }
 
@@ -364,6 +364,22 @@ pub fn render_sidebar(
             cur_quota_h.ceil().max(1.0) as u32,
         ];
         let q_layer = draw.add_layer(Some(q_clip));
+        let card_x = sb_x + 8.0;
+        let card_y = content_top + slide_offset;
+        let card_w = (sb_w - 16.0).max(16.0);
+        let card_h = (target_quota_h - 4.0).max(24.0);
+        q_layer.push_gradient_rect(
+            card_x,
+            card_y,
+            card_w,
+            card_h,
+            8.0,
+            rgba_hex(BG_L2, 0.56 * quota_t),
+            rgba_hex(BG_L2, 0.28 * quota_t),
+            0.85,
+            rgba_hex(BORDER_SUBTLE, 0.85 * quota_t),
+            0.045 * quota_t,
+        );
         render_single_agent_quota_card(
             q_layer,
             atlas,
@@ -373,7 +389,7 @@ pub fn render_sidebar(
             ui,
             sb_x,
             sb_w,
-            content_top + slide_offset,
+            card_y + 9.0,
             quota_t,
             now_ms,
         );
@@ -383,10 +399,10 @@ pub fn render_sidebar(
         let sep_layer = draw.add_layer(Some(clip_rect));
         sep_layer.push_rect(
             sb_x + INSET,
-            content_top + cur_quota_h,
+            content_top + cur_quota_h + 2.0,
             (sb_w - 2.0 * INSET).max(10.0),
             1.0,
-            rgba_hex(BORDER_SUBTLE, 0.55 * quota_t),
+            rgba_hex(BORDER_SUBTLE, 0.35 * quota_t),
         );
     }
 
@@ -1002,10 +1018,33 @@ fn render_shell_sidebar_body(
             rgba_hex(BORDER_SUBTLE, 0.55),
         );
         let label_y = sy + SECTION_GAP;
+        let icon_x = sb_x + pad_x;
+        // 极简矢量磁盘小图标（外框 + 底栏 + 状态灯）
+        footer_layer.push_rounded_rect(
+            icon_x,
+            label_y + 2.5,
+            11.0,
+            9.0,
+            2.0,
+            [0.0; 4],
+            1.0,
+            rgba_hex(TEXT_SECONDARY, 0.78),
+        );
+        footer_layer.push_rect(icon_x + 1.5, label_y + 7.5, 8.0, 0.9, rgba_hex(TEXT_SECONDARY, 0.5));
+        footer_layer.push_rounded_rect(
+            icon_x + 7.5,
+            label_y + 9.2,
+            1.8,
+            1.2,
+            0.5,
+            rgba_hex(disk_level_color(disk.used_percent), 0.95),
+            0.0,
+            [0.0; 4],
+        );
         footer_layer.push_text(
             atlas,
             "当前盘",
-            sb_x + pad_x,
+            icon_x + 16.0,
             label_y,
             11.0,
             TEXT_SECONDARY,
