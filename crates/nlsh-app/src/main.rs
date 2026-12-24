@@ -146,7 +146,6 @@ fn run_smoke_test(cfg: AppConfig, cwd: PathBuf) -> Result<()> {
             id: PaneId(1),
             pid: p1.child_pid,
             cwd: cwd.to_string_lossy().into_owned(),
-            tail_lines: vt1.tail_plain_text(8),
             command_running: false,
             command_epoch: 0,
             last_exit_code: Some(0),
@@ -295,7 +294,12 @@ fn update(mode: &str) -> Result<()> {
     Err(cmd.exec().into())
 }
 
+mod native;
 fn main() -> Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--native-claude-hook")) {
+        native::claude_hook();
+        return Ok(());
+    }
     let cli = Cli::parse();
     if let Some(Command::Update { with_model, model_only, rollback }) = cli.command {
         return update(if with_model { "--with-model" } else if model_only { "--model-only" }

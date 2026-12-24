@@ -16,7 +16,6 @@ pub struct TranscriptSnapshot {
     pub model: String,
     pub thinking: String,
     pub usage: Option<ContextUsage>,
-    pub activity: Option<nlsh_core::AgentActivity>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,7 +66,6 @@ impl FileTailCache {
                 .and_then(|(_, cached)| cached.title.clone()),
             None => None,
         };
-        snap.activity = crate::activity::transcript_activity(agent, &text);
         if self.entries.len() > 64 {
             self.entries.clear();
         }
@@ -342,7 +340,6 @@ pub fn parse_agy_transcript(text: &str) -> TranscriptSnapshot {
         thinking,
         usage: usage_out,
         title: None,
-        activity: None,
     }
 }
 
@@ -461,7 +458,6 @@ pub fn read_opencode_context(db_path: &Path, session_id: &str) -> TranscriptSnap
                 model: model.clone(),
                 thinking: String::new(),
                 title: None,
-                activity: None,
                 usage: Some(ContextUsage {
                     used_tokens: total,
                     max_tokens: max,

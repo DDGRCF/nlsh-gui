@@ -135,6 +135,10 @@ impl CockpitApp {
 
     pub(in crate::ui::controller) fn init_with_agent(&mut self, id: PaneId, agent: AgentKind, cwd: &Path,
                        launch_cmd: &str, argv: &[String], sources: Vec<nlsh_telemetry::history::Reference>) -> Result<()> {
+        let mut args = argv.to_vec();
+        let mut env = Vec::new();
+        let native = crate::native::Monitor::prepare(agent, &mut args, &mut env, cwd,
+            self.rt.as_ref().unwrap(), self.wake_cb.clone(), &sources)?;
         let pty = PanePty::spawn_with_agent(
             id,
             &self.cfg.shell,
@@ -142,14 +146,16 @@ impl CockpitApp {
             80,
             24,
             self.pty_tx.clone(),
-            Some(Arc::clone(&self.wake_cb)), argv, sources,
+            Some(Arc::clone(&self.wake_cb)), &args, sources, &env,
         )?;
         if let Some(runtime) = self.rt.as_ref() {
             pty.watch_exit(runtime, self.pty_tx.clone(), self.wake_cb.clone());
         }
         let mut rec = PaneRecord::new(id, cwd.to_string_lossy().into_owned());
         rec.pid = pty.child_pid;
+        if let (Some(thread), Some(pid)) = (native.as_ref().and_then(|n| n.thread.as_ref()), rec.pid) { thread.bind(pid); }
         rec.agent = agent;
+        if agent.is_agent() { rec.activity = AgentActivity::Online; }
         rec.ls_preview = self.registry.iter().find(|r| Path::new(&r.cwd) == cwd)
             .map(|r| r.ls_preview.clone()).unwrap_or_else(|| read_dir_preview(cwd));
         rec.l1_title = if agent.is_agent() {
@@ -166,6 +172,7 @@ impl CockpitApp {
         let previous = self.panes.insert(
             id,
             PaneRuntime {
+                native,
                 pty,
                 vt: AlacrittyVtBackend::new(80, 24),
             },

@@ -289,11 +289,29 @@ fn real_pane_activity() {
     }
     wait(&mut app, AgentKind::Shell, AgentActivity::Idle);
     app.panes[&p].pty.write_line("pi --offline --no-session -ne -ns");
+    // A manually launched agent has no event channel, even with a visible prompt.
+    wait(&mut app, AgentKind::Pi, AgentActivity::Online);
+    app.panes[&p].pty.write_bytes(&[4]);
+    wait(&mut app, AgentKind::Shell, AgentActivity::Idle);
+    app.panes[&p].pty.write_line("exit 7");
+    wait(&mut app, AgentKind::Shell, AgentActivity::Exited(7));
+
+    let extra = std::env::temp_dir().join(format!("nlsh-test-{}.mjs", uuid::Uuid::new_v4()));
+    std::fs::write(&extra, r#"export default function(pi) {
+        pi.registerCommand("nlsh-test", {handler: async (_, ctx) => {
+            await ctx.ui.confirm("Test", "Allow?");
+        }});
+    }"#).unwrap();
+    let cmd = format!("{} --offline --no-session -ne -ns -e {}",
+        app.with_pi_binding("pi".into()), shell_quote(extra.to_str().unwrap()));
+    app.init_pane_runtime(p, AgentKind::Pi, &std::env::temp_dir(), &cmd).unwrap();
     wait(&mut app, AgentKind::Pi, AgentActivity::Idle);
+    std::fs::remove_file(extra).unwrap();
     assert!(app.ui.notices.items.is_empty());
     app.ui.window_focused = false;
-    app.panes[&p].pty.write_line("!sleep 4");
-    wait(&mut app, AgentKind::Pi, AgentActivity::ToolRunning);
+    app.panes[&p].pty.write_line("/nlsh-test");
+    wait(&mut app, AgentKind::Pi, AgentActivity::WaitingConfirm);
+    app.panes[&p].pty.write_bytes(&[27]);
     wait(&mut app, AgentKind::Pi, AgentActivity::Idle);
     let start = Instant::now();
     while app.ui.notices.items.is_empty() {
@@ -302,17 +320,13 @@ fn real_pane_activity() {
         std::thread::sleep(Duration::from_millis(25));
     }
     assert_eq!(app.ui.notices.count(), 1);
-    assert_eq!(app.ui.notices.items[0].kind, notices::Kind::Ready);
+    assert_eq!(app.ui.notices.items[0].kind, notices::Kind::Confirm);
     let key = Key::Character("n".into());
     assert!(app.notice_key(&key, true, false, false));
     assert!(app.ui.notices.open);
     assert!(app.notice_key(&key, true, true, false));
     assert!(!app.ui.notices.open);
     assert_eq!(app.ui.notices.count(), 0);
-    app.panes[&p].pty.write_bytes(&[4]);
-    wait(&mut app, AgentKind::Shell, AgentActivity::Idle);
-    app.panes[&p].pty.write_line("exit 7");
-    wait(&mut app, AgentKind::Shell, AgentActivity::Exited(7));
     app.brain.shutdown();
     app.rt.take().unwrap().shutdown_background();
 }

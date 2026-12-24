@@ -1,3 +1,4 @@
+pub use crate::native_thread::NativeThread;
 use nlsh_core::AgentKind;
 use rusqlite::{Connection, OpenFlags};
 use std::collections::BTreeSet;
@@ -314,6 +315,11 @@ pub fn resolve_pane_binding(root_pid: u32, pane_cwd: &str, home: &Path) -> Agent
     };
     let live_cwd = read_pid_cwd(agent_pid).or_else(|| read_pid_cwd(root_pid));
 
+    if agent == AgentKind::Codex {
+        if let Some((session_id, transcript_path)) = NativeThread::lookup(root_pid) {
+            return AgentProcessBinding {agent:Some(agent),agent_pid:Some(agent_pid),session_id,transcript_path,live_cwd,..Default::default()};
+        }
+    }
     if agent == AgentKind::OpenCode {
         let db = opencode_db_path(home);
         let effective_cwd = live_cwd.as_deref().unwrap_or(pane_cwd);

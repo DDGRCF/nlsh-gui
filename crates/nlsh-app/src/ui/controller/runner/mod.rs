@@ -421,6 +421,7 @@ impl CockpitApp {
             &argv,
             vec![],
             Some(file),
+            &[],
         ) {
             Ok(pty) => pty,
             Err(e) => {
@@ -429,6 +430,7 @@ impl CockpitApp {
             }
         };
         let term = PaneRuntime {
+            native: None,
             pty,
             vt: AlacrittyVtBackend::new(cols, rows),
         };

@@ -675,7 +675,7 @@ pub(in crate::ui) fn contextual(
             ("正在工作", &[A::Running, A::ToolRunning, A::Thinking][..]),
             ("正在思考", &[A::Thinking][..]),
             ("思考中", &[A::Thinking][..]),
-            ("正在执行工具", &[A::ToolRunning, A::Running][..]),
+            ("正在执行工具", &[A::ToolRunning][..]),
             ("等待确认", &[A::WaitingConfirm][..]),
             ("等我确认", &[A::WaitingConfirm][..]),
             ("等我点头", &[A::WaitingConfirm][..]),

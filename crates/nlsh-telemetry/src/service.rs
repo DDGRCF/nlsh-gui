@@ -1,4 +1,3 @@
-use crate::activity::infer_activity;
 use crate::context::{read_opencode_context, FileTailCache};
 use crate::proc_bind::resolve_pane_binding;
 use crate::quota::{
@@ -17,7 +16,6 @@ pub struct PaneProbeInput {
     pub id: PaneId,
     pub pid: Option<u32>,
     pub cwd: String,
-    pub tail_lines: Vec<String>,
     pub command_running: bool,
     pub command_epoch: u64,
     pub last_exit_code: Option<i32>,
@@ -110,12 +108,15 @@ impl TelemetryService {
                                 any_model = snap.model.clone();
                             }
                             let running = p.command_running || p.pid.is_some_and(crate::proc_bind::foreground_command);
-                            let event = snap.activity.filter(|_| {
-                                binding.transcript_path.as_ref()
-                                    .and_then(|path| path.metadata().ok()?.modified().ok()?.elapsed().ok())
-                                    .is_some_and(|age| age < Duration::from_secs(30))
-                            });
-                            let act = infer_activity(agent, running, p.last_exit_code, &p.tail_lines, event);
+                            let act = if agent.is_agent() {
+                                AgentActivity::Online
+                            } else if running {
+                                AgentActivity::Running
+                            } else if p.last_exit_code.is_some_and(|c| c != 0) {
+                                AgentActivity::Error
+                            } else {
+                                AgentActivity::Idle
+                            };
                             out_panes.insert(
                                 p.id,
                                 PaneTelemetry {

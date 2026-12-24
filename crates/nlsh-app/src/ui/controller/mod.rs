@@ -74,6 +74,7 @@ pub struct AppRuntimeArgs {
 }
 
 struct PaneRuntime {
+    native: Option<crate::native::Monitor>,
     pty: PanePty,
     vt: AlacrittyVtBackend,
 }
@@ -237,6 +238,7 @@ impl CockpitApp {
         panes.insert(
             p1,
             PaneRuntime {
+                native: None,
                 pty,
                 vt: AlacrittyVtBackend::new(100, 30),
             },

@@ -43,6 +43,9 @@ impl CockpitApp {
                     rec.last_active_ms = now;
                     rec.is_alt_screen = rt.vt.is_alt_screen();
                     for ev in msg.osc_events {
+                        if rt.native.is_some() && !matches!(ev, OscEvent::Title(_) | OscEvent::CwdChanged(_)) {
+                            continue;
+                        }
                         match ev {
                             OscEvent::CwdChanged(new_cwd) => {
                                 if rec.cwd != new_cwd {
@@ -292,6 +295,21 @@ impl CockpitApp {
             }
         }
 
+        // Each PTY owns its event channel. Retiring a pane drops its receiver.
+        for (&id, rt) in &mut self.panes {
+            let Some(native) = &mut rt.native else { continue };
+            let Some(rec) = self.registry.get_mut(id) else { continue };
+            if matches!(rec.activity, AgentActivity::Exited(_)) { continue; }
+            for _ in 0..128 {
+                let Some(state) = native.next() else { break };
+                dirty |= rec.activity != state;
+                rec.activity = state;
+                if let Some(kind) = self.ui.notices.observe(id, rec.agent, state, now) {
+                    notifications.push((id, rec.agent, kind));
+                }
+            }
+        }
+
         // 每 500ms 提交一次快照，进程和会话探测在后台执行。
         if self.last_probe.elapsed() >= Duration::from_millis(500) {
             self.last_probe = Instant::now();
@@ -311,19 +329,21 @@ impl CockpitApp {
                         if rec.pid != pt.pid || rec.command_epoch != pt.command_epoch || matches!(rec.activity, AgentActivity::Exited(_)) {
                             continue;
                         }
+                        let managed = self.panes.get(pid).is_some_and(|rt| rt.native.is_some());
+                        if managed && pt.agent != rec.agent { continue; }
                         if rec.agent != pt.agent {
                             rec.context = Default::default();
                             rec.model_name.clear();
                             rec.thinking.clear();
                         }
-                        if let Some(kind) = self.ui.notices.observe(*pid, pt.agent, pt.activity, now) {
+                        if !managed { rec.activity = pt.activity; }
+                        if let Some(kind) = self.ui.notices.observe(*pid, pt.agent, rec.activity, now) {
                             notifications.push((*pid, pt.agent, kind));
                         }
                         if !rec.last_exit_code.is_some_and(|c| c != 0) {
                             rec.session_title = pt.title.clone();
                         }
                         rec.agent = pt.agent;
-                        rec.activity = pt.activity;
                         if !pt.model_name.is_empty() {
                             rec.model_name = pt.model_name.clone();
                         }
@@ -362,7 +382,7 @@ impl CockpitApp {
             }
 
             let mut probe_inputs = Vec::new();
-            for (pid, rt) in &self.panes {
+            for pid in self.panes.keys() {
                 if let Some(rec) = self.registry.get_mut(*pid) {
                     if matches!(rec.activity, AgentActivity::Exited(_)) {
                         continue;
@@ -371,7 +391,6 @@ impl CockpitApp {
                         id: *pid,
                         pid: rec.pid,
                         cwd: rec.cwd.clone(),
-                        tail_lines: rt.vt.tail_plain_text(10),
                         command_running: rec.command_running,
                         command_epoch: rec.command_epoch,
                         last_exit_code: rec.last_exit_code,

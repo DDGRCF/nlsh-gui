@@ -103,6 +103,8 @@ Agent 的 preview 和 apply 可以把 ENSURE 或 SELECT 作为第一步。它们
 
 只有一个符合条件的 Codex 时放大。省略 agent 可匹配所有助手。找不到或匹配多个时拒绝执行。可选状态为 confirm、question、thinking、tool、error 和 idle，可选操作为 focus、zoom 和 show。外部工具无需开启新模型协议。
 
+查询 `state` 时，面板的 `activity` 用 `running` 表示一般运行中，用 `tool` 表示已收到工具执行事件。没有原生状态时返回 `unknown`，不匹配 `idle`。各 Agent 支持的事件见[面板工作状态](usage.md#面板工作状态)。
+
 ## 模型协议
 
 默认加载 v25 并启用语义动作协议。加载失败时不回退到旧模型。对应提示、语法位于 config/semantic-prompt.txt 和 config/semantic.gbnf。

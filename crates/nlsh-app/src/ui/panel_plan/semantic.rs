@@ -38,10 +38,7 @@ pub(crate) fn bind(
                         (PaneState::Confirm, AgentActivity::WaitingConfirm)
                             | (PaneState::Question, AgentActivity::WaitingInput)
                             | (PaneState::Thinking, AgentActivity::Thinking)
-                            | (
-                                PaneState::Tool,
-                                AgentActivity::Running | AgentActivity::ToolRunning
-                            )
+                            | (PaneState::Tool, AgentActivity::ToolRunning)
                             | (PaneState::Error, AgentActivity::Error)
                             | (PaneState::Idle, AgentActivity::Idle)
                     )

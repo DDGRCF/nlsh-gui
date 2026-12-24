@@ -417,7 +417,7 @@ impl AgentActivity {
         match self {
             Self::Idle => "idle",
             Self::Online => "unknown",
-            Self::Running => "tool",
+            Self::Running => "running",
             Self::Thinking => "thinking",
             Self::ToolRunning => "tool",
             Self::WaitingInput => "question",
@@ -430,7 +430,7 @@ impl AgentActivity {
     pub fn zh_label(&self) -> &'static str {
         match self {
             Self::Idle => "空闲",
-            Self::Online => "在线",
+            Self::Online => "状态未知",
             Self::Running => "运行中",
             Self::Thinking => "思考中",
             Self::ToolRunning => "执行工具",

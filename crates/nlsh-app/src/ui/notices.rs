@@ -87,7 +87,7 @@ impl Center {
         state: State,
         now: u64,
     ) -> Option<Kind> {
-        if !agent.is_agent() {
+        if !agent.is_agent() || state == State::Online {
             self.watches.remove(&id);
             return None;
         }

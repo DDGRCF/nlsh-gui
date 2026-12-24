@@ -67,6 +67,8 @@ fn replay_predictions() {
             rec.l1_title = pane["title"].as_str().unwrap().into();
             use nlsh_core::AgentActivity as A;
             rec.activity = match pane["activity"].as_str() {
+                Some("running") => A::Running,
+                Some("unknown") => A::Online,
                 Some("tool") => A::ToolRunning,
                 Some("thinking") => A::Thinking,
                 Some("confirm") => A::WaitingConfirm,

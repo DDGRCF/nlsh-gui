@@ -1,12 +1,11 @@
+mod native_thread;
 mod titles;
 pub mod history;
-pub mod activity;
 pub mod context;
 pub mod proc_bind;
 pub mod quota;
 pub mod service;
 
-pub use activity::infer_activity;
 pub use context::{
     parse_agy_transcript, parse_claude_transcript, parse_codex_transcript, parse_pi_transcript,
     read_opencode_context, FileTailCache, TranscriptSnapshot,

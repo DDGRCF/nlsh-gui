@@ -43,7 +43,7 @@ impl PanePty {
         tx: mpsc::SyncSender<PtyMsg>,
         wake_cb: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Result<Self> {
-        Self::spawn_with_agent(pane_id, shell, cwd, cols, rows, tx, wake_cb, &[], Vec::new())
+        Self::spawn_with_agent(pane_id, shell, cwd, cols, rows, tx, wake_cb, &[], Vec::new(), &[])
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -52,8 +52,9 @@ impl PanePty {
         tx: mpsc::SyncSender<PtyMsg>, wake_cb: Option<Arc<dyn Fn() + Send + Sync>>,
         argv: &[String],
         sources: Vec<nlsh_telemetry::history::Reference>,
+        env: &[(String,String)],
     ) -> Result<Self> {
-        Self::spawn_logged(pane_id,shell,cwd,cols,rows,tx,wake_cb,argv,sources,None)
+        Self::spawn_logged(pane_id,shell,cwd,cols,rows,tx,wake_cb,argv,sources,None,env)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -62,6 +63,7 @@ impl PanePty {
         tx: mpsc::SyncSender<PtyMsg>, wake_cb: Option<Arc<dyn Fn() + Send + Sync>>,
         argv: &[String], sources: Vec<nlsh_telemetry::history::Reference>,
         mut log: Option<std::fs::File>,
+        env: &[(String,String)],
     ) -> Result<Self> {
         let pty_system = native_pty_system();
         let pair = pty_system
@@ -78,6 +80,8 @@ impl PanePty {
         if GUI_DRIVER_FILTER.load(Ordering::Relaxed) {
             cmd.env_remove("VK_LOADER_DRIVERS_SELECT");
         }
+        cmd.env_remove("NLSH_ACTIVITY");
+        for (key,value) in env { cmd.env(key,value); }
         cmd.env_remove(nlsh_telemetry::history::ENV);
         if !sources.is_empty() {
             let refs = serde_json::to_string(&sources)?;
