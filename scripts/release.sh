@@ -31,11 +31,12 @@ fi
 make --no-print-directory check
 scripts/build-linux.sh "$sha"
 binary=target/jammy/target/release/nlsh-gui
-highest=$(LC_ALL=C readelf --version-info "$binary" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sort -Vu | tail -n1)
+highest=$(LC_ALL=C readelf --version-info "$binary" "${binary%/*}/nlsh-host" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sort -Vu | tail -n1)
 echo "发行包 glibc 要求 $highest"
 [[ -n $highest && $(printf '%s\n' "$highest" GLIBC_2.35 | sort -V | tail -n1) == GLIBC_2.35 ]] ||
     { echo '发行包需要兼容 Ubuntu 22.04 的 glibc 2.35' >&2; exit 1; }
 NLSH_TEST_BIN="$binary" python3 -B tests/test-headless.py
+NLSH_TEST_BIN="${binary%/*}/nlsh-host" python3 -B tests/test-headless.py
 [[ $("$binary" --version) == "nlsh-gui ${version#v}" ]]
 work=$(mktemp -d /tmp/nlsh-release.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
@@ -44,8 +45,8 @@ mkdir -p "$pkg/bin"
 git archive "$sha" LICENSE README.md AGENTS.md docs config packaging integrations \
     scripts/model/{download,serve}.sh scripts/install.sh \
     crates/nlsh-app/assets/{agent-icons,file-icons}/LICENSE.txt | tar -x -C "$pkg"
-install -m755 "$binary" "$pkg/bin/"
-strip --strip-debug "$pkg/bin/nlsh-gui"
+install -m755 "$binary" "${binary%/*}/nlsh-host" "$pkg/bin/"
+strip --strip-debug "$pkg/bin/nlsh-gui" "$pkg/bin/nlsh-host"
 printf '%s\n' "$version" >"$pkg/VERSION"
 archive=nlsh-gui-linux-x86_64.tar.gz
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git show -s --format=%ct "$sha")" \

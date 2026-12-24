@@ -1,4 +1,4 @@
-//! Local-only natural-language dock feedback. Title excerpts require separate opt-in.
+//! Local-only natural-language dock feedback.
 use crate::ui::controller::*;
 use serde_json::{json, Value};
 use sqlx::{
@@ -57,32 +57,13 @@ async fn open(file: &Path) -> Result<SqliteConnection> {
     )
     .execute(&mut db)
     .await?;
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS title_feedback (
-        id INTEGER PRIMARY KEY, accepted_ms INTEGER NOT NULL, session TEXT NOT NULL,
-        pane TEXT NOT NULL, agent TEXT NOT NULL, tail_json TEXT NOT NULL,
-        generated_title TEXT NOT NULL, route TEXT NOT NULL)",
-    )
-    .execute(&mut db)
-    .await?;
     Ok(db)
-}
-
-enum Entry {
-    Panel(Record),
-    Title {
-        session: String,
-        pane: String,
-        agent: String,
-        tail: Vec<String>,
-        title: String,
-    },
 }
 
 #[derive(Default)]
 pub(in crate::ui::controller) struct Feedback {
     pending: Option<Record>,
-    worker: Option<(mpsc::SyncSender<Entry>, thread::JoinHandle<()>)>,
+    worker: Option<(mpsc::SyncSender<Record>, thread::JoinHandle<()>)>,
 }
 impl Feedback {
     pub(in crate::ui::controller) fn status(&mut self, s: &'static str) {
@@ -109,37 +90,8 @@ impl Feedback {
         self.pending = None;
     }
     fn save(&mut self, file: PathBuf, r: Record) {
-        self.enqueue(file, Entry::Panel(r));
-    }
-    pub(in crate::ui::controller) fn title(
-        &mut self,
-        session: String,
-        pane: PaneId,
-        agent: AgentKind,
-        tail: &[String],
-        title: String,
-    ) {
-        let tail = tail
-            .iter()
-            .rev()
-            .take(15)
-            .rev()
-            .map(|s| s.chars().take(100).collect())
-            .collect();
-        self.enqueue(
-            path(),
-            Entry::Title {
-                session,
-                pane: pane.to_string(),
-                agent: agent.as_str().into(),
-                tail,
-                title,
-            },
-        );
-    }
-    fn enqueue(&mut self, file: PathBuf, r: Entry) {
         if self.worker.is_none() {
-            let (tx, rx) = mpsc::sync_channel::<Entry>(2048);
+            let (tx, rx) = mpsc::sync_channel::<Record>(2048);
             let handle=thread::Builder::new().name("panel-feedback".into()).spawn(move||{
                 let Ok(rt)=tokio::runtime::Builder::new_current_thread().enable_all().build() else {
                     tracing::warn!("反馈线程初始化失败");return
@@ -150,18 +102,6 @@ impl Feedback {
                         if db.is_none(){db=Some(open(&file).await?);}
                         let mut batch=db.as_mut().unwrap().begin().await?;
                         for row in std::iter::once(row).chain(rx.try_iter().take(63)){
-                        let row = match row {
-                            Entry::Panel(r) => r,
-                            Entry::Title {session, pane, agent, tail, title} => {
-                                sqlx::query("INSERT INTO title_feedback
-                                    (accepted_ms,session,pane,agent,tail_json,generated_title,route)
-                                    VALUES (?,?,?,?,?,?,'summary')")
-                                    .bind(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as i64)
-                                    .bind(session).bind(pane).bind(agent).bind(serde_json::to_string(&tail)?)
-                                    .bind(title).execute(&mut *batch).await?;
-                                continue;
-                            }
-                        };
                         sqlx::query("INSERT INTO panel_feedback
                             (submitted_ms,session,input,before_json,route,prediction_json,plan_json,status,after_json)
                             VALUES (?,?,?,?,?,?,?,?,?)")
@@ -277,13 +217,6 @@ mod tests {
                 },
             );
         }
-        f.title(
-            "test".into(),
-            PaneId(1),
-            AgentKind::Pi,
-            &vec!["中".repeat(103); 18],
-            "检查字体".into(),
-        );
         drop(f);
         assert_eq!(
             std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
@@ -293,8 +226,6 @@ mod tests {
             let mut db=open(&file).await.unwrap();
             let n:i64=sqlx::query_scalar("SELECT count(*) FROM panel_feedback WHERE input=? AND status='ignored' AND plan_json IS NULL").bind("创建 'Codex'").fetch_one(&mut db).await.unwrap();
             assert_eq!(n,1400);
-            let tail:String=sqlx::query_scalar("SELECT tail_json FROM title_feedback WHERE route='summary' AND generated_title='检查字体'").fetch_one(&mut db).await.unwrap();
-            assert_eq!(serde_json::from_str::<Vec<String>>(&tail).unwrap(),vec!["中".repeat(100);15]);
             db.close().await.unwrap();
         });
         std::fs::remove_file(file).unwrap();

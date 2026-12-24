@@ -16,7 +16,7 @@ fn rect(width: f32, i: usize) -> [f32; 4] {
 pub fn button(ui: &UiState, pos: (f32, f32)) -> Option<usize> {
     (0..3).find(|&i| point_in_rect(Some(pos), rect(ui.width, i)))
 }
-pub fn draw(layer: &mut DrawLayer, atlas: &mut GlyphAtlas, ui: &UiState, w: f32) -> f32 {
+pub fn draw(layer: &mut DrawLayer, _atlas: &mut GlyphAtlas, ui: &UiState, w: f32) -> f32 {
     let left = rect(w, 0)[0];
     layer.push_rect(
         left - 4.,
@@ -63,19 +63,7 @@ pub fn draw(layer: &mut DrawLayer, atlas: &mut GlyphAtlas, ui: &UiState, w: f32)
                 );
             }
             _ => {
-                let tw = atlas.measure_text_width("×", 17., false);
-                layer.push_text(
-                    atlas,
-                    "×",
-                    cx - tw / 2.,
-                    super::cockpit::text_y_centered(0., TOP_BAR_H, 17.),
-                    17.,
-                    color,
-                    1.,
-                    false,
-                    false,
-                    None,
-                );
+                layer.push_cross(cx, cy, 4.5, 1.25, ink);
             }
         }
     }

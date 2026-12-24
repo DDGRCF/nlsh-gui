@@ -71,7 +71,7 @@ pub fn execute(mode: &str, name: &str) -> Result<()> {
         }
         Err(e) => return Err(e.into()),
     };
-    crate::session::check_peer(&stream)?;
+    crate::peer::check_peer(&stream)?;
     if mode == "quit" {
         stream.write_all(b"Q")?;
         let mut reply = [0; 2];
@@ -194,7 +194,7 @@ fn serve(listener: UnixListener) -> Result<()> {
     let events = tx.clone();
     thread::spawn(move || {
         for mut s in listener.incoming().flatten() {
-            if crate::session::check_peer(&s).is_err() {
+            if crate::peer::check_peer(&s).is_err() {
                 continue;
             }
             let mut b = [0];

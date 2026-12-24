@@ -215,17 +215,19 @@ impl Palette {
         let h = 86. + 34. * n as f32;
         let x = ((ui.width - w) / 2.).round();
         let y = ((ui.height - h) * 0.38).round();
-        l.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.34));
-        l.push_shadow(x, y, w, h, 11., 18., rgba_hex(0, 0.42));
-        l.push_rounded_rect(
+        l.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.46));
+        l.push_drop_shadow(x, y, w, h, 12., 28., 12., rgba_hex(0, 0.56));
+        l.push_gradient_rect(
             x,
             y,
             w,
             h,
-            11.,
-            rgba_hex(BG_L1, 1.),
+            12.,
+            rgba_hex(BG_L2, 1.),
+            rgba_hex(BG_L1_FOCUSED, 1.),
             1.,
-            rgba_hex(BORDER_STRONG, 1.),
+            rgba_hex(BORDER_STRONG, 0.95),
+            0.08,
         );
         hits.push(HitRegion {
             rect: [x, y, w, h],
@@ -306,63 +308,86 @@ impl Palette {
             let i = start + row;
             let r = [x + 8., y + 51. + 34. * row as f32, w - 16., 32.];
             if i == self.cursor || point_in_rect(ui.hover_pos, r) {
-                l.push_rounded_rect(
+                l.push_gradient_rect(
                     r[0],
                     r[1],
                     r[2],
                     r[3],
-                    6.,
-                    rgba_hex(ACCENT_PRIMARY, if i == self.cursor { 0.15 } else { 0.07 }),
-                    0.,
-                    [0.; 4],
+                    7.,
+                    rgba_hex(ACCENT_PRIMARY, if i == self.cursor { 0.2 } else { 0.08 }),
+                    rgba_hex(ACCENT_PRIMARY, if i == self.cursor { 0.11 } else { 0.05 }),
+                    if i == self.cursor { 1. } else { 0. },
+                    if i == self.cursor { rgba_hex(ACCENT_PRIMARY, 0.35) } else { [0.; 4] },
+                    if i == self.cursor { 0.05 } else { 0. },
                 );
+                if i == self.cursor {
+                    l.push_rounded_rect(r[0] + 1., r[1] + 7., 2.5, r[3] - 14., 1.25, rgba_hex(ACCENT_PRIMARY, 0.95), 0., [0.; 4]);
+                }
             }
-            let kw = atlas.measure_text_width(key, 11.5, false);
+            let kw = atlas.measure_text_width(key, 10.5, true);
+            let kbd_pad = if key.is_empty() { 0. } else { 12. };
             l.push_text(
                 atlas,
                 label,
-                x + 19.,
+                x + 21.,
                 text_y_centered(r[1], 32., 12.5),
                 12.5,
                 TEXT_PRIMARY,
                 1.,
                 false,
-                false,
-                Some(w - 50. - kw),
+                i == self.cursor,
+                Some(w - 54. - kw - kbd_pad),
             );
-            l.push_text(
-                atlas,
-                key,
-                x + w - 20. - kw,
-                text_y_centered(r[1], 32., 11.5),
-                11.5,
-                TEXT_SECONDARY,
-                1.,
-                false,
-                false,
-                None,
-            );
+            if !key.is_empty() {
+                let cap_w = kw + 12.;
+                let cap_x = x + w - 18. - cap_w;
+                let cap_y = r[1] + 7.;
+                l.push_rounded_rect(
+                    cap_x,
+                    cap_y,
+                    cap_w,
+                    18.,
+                    4.,
+                    rgba_hex(BG_L3, 0.8),
+                    0.75,
+                    rgba_hex(BORDER_SUBTLE, 0.95),
+                );
+                l.push_text(
+                    atlas,
+                    key,
+                    cap_x + 6.,
+                    text_y_centered(cap_y, 18., 10.5),
+                    10.5,
+                    if i == self.cursor { TEXT_PRIMARY } else { TEXT_SECONDARY },
+                    1.,
+                    true,
+                    false,
+                    None,
+                );
+            }
             hits.push(HitRegion {
                 rect: r,
                 target: HitTarget::Palette(Some(i)),
             });
         }
-        l.push_text(
-            atlas,
-            if self.is_hosts {
-                "↑ ↓  选择     Enter  连接     Tab  会话     Esc  返回"
-            } else {
-                "↑ ↓  选择     Enter  打开     Esc  返回"
-            },
-            x + 18.,
-            y + h - 25.,
-            11.,
-            TEXT_MUTED,
-            1.,
-            false,
-            false,
-            None,
-        );
+        let pairs: &[(&str, &str)] = if self.is_hosts {
+            &[("↑↓", "选择"), ("Enter", "连接"), ("Tab", "会话"), ("Esc", "返回")]
+        } else {
+            &[("↑↓", "选择"), ("Enter", "打开"), ("Esc", "返回")]
+        };
+        let mut lx = x + 18.;
+        let fy = y + h - 25.;
+        for &(k, act) in pairs {
+            let kw = atlas.measure_text_width(k, 10.5, false) + 10.;
+            let aw = atlas.measure_text_width(act, 11., false);
+            if lx + kw + 5. + aw > x + w - 14. {
+                break;
+            }
+            l.push_rounded_rect(lx, fy - 1.5, kw, 17., 4., rgba_hex(BG_L3, 0.72), 0.75, rgba_hex(BORDER_SUBTLE, 0.9));
+            l.push_text(atlas, k, lx + 5., text_y_centered(fy - 1.5, 17., 10.5), 10.5, TEXT_PRIMARY, 0.92, false, false, None);
+            l.push_text(atlas, act, lx + kw + 5., text_y_centered(fy - 1.5, 17., 11.), 11., TEXT_SECONDARY, 0.88, false, false, None);
+            lx += kw + 5. + aw + 14.;
+        }
         [cx, y + 13., 2., 18.]
     }
 }

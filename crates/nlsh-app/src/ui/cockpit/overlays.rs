@@ -26,17 +26,19 @@ pub(super) fn render_overlays(
         let full_height = mh + (capacity - visible) as f32 * row_h;
         let my = ((ui.height - full_height) * 0.5 + ui.menu_motion.rise).round();
         let layer = draw.add_layer(None);
-        layer.push_rect(0.,0.,w,ui.height,rgba_hex(0,0.38));
-        layer.push_shadow(mx, my, mw, mh, 10.0, 12.0, rgba_hex(0x000000, 0.5));
-        layer.push_rounded_rect(
+        layer.push_rect(0.,0.,w,ui.height,rgba_hex(0,0.48));
+        layer.push_drop_shadow(mx, my, mw, mh, 12.0, 26.0, 12.0, rgba_hex(0x000000, 0.58));
+        layer.push_gradient_rect(
             mx,
             my,
             mw,
             mh,
-            10.0,
+            12.0,
             rgba_hex(BG_L2, 1.),
+            rgba_hex(BG_L1_FOCUSED, 1.),
             1.0,
-            rgba_hex(BORDER_STRONG, 1.0),
+            rgba_hex(BORDER_STRONG, 0.95),
+            0.08,
         );
         hits.push(HitRegion {
             rect: [mx, my, mw, mh],
@@ -49,7 +51,8 @@ pub(super) fn render_overlays(
             AgentLaunchPlacement::Floating => "新建悬浮面板",
         };
         layer.push_text(atlas,title,mx+16.,my+12.,14.,TEXT_PRIMARY,1.,false,true,None);
-        layer.push_rounded_rect(mx+10.,my+39.,mw-20.,32.,6.,rgba_hex(BG_L1,1.),1.,rgba_hex(ACCENT_PRIMARY,0.48));
+        // 单焦点原则：搜索框退居柔和内凹底槽，把视觉焦点留给当前选中的列表项。
+        layer.push_rounded_rect(mx+10.,my+39.,mw-20.,32.,7.,rgba_hex(BG_L0,1.),1.,rgba_hex(BORDER_SUBTLE,0.9));
         let mut text = ui.agent_query.clone();
         if let Some((pre,_)) = &ui.ime_preedit { text.push_str(pre); }
         while !text.is_empty() && atlas.measure_text_width(&text,13.,false) > mw-44. {
@@ -58,8 +61,18 @@ pub(super) fn render_overlays(
         let x = mx+20.;
         let y = my+46.;
         let cx = x+atlas.measure_text_width(&text,13.,false);
-        layer.push_text(atlas,if text.is_empty() {"搜索 Shell 或 Agent"} else {&text},
-            x,y,13.,if text.is_empty(){TEXT_MUTED}else{TEXT_PRIMARY},1.,false,false,Some(mw-40.));
+        layer.push_text(
+            atlas,
+            if text.is_empty() {"搜索 Shell 或 Agent"} else {&text},
+            if text.is_empty() { x + 7. } else { x },
+            y,
+            13.,
+            if text.is_empty(){TEXT_MUTED}else{TEXT_PRIMARY},
+            1.,
+            false,
+            false,
+            Some(mw-44.),
+        );
         layer.push_rect(cx,y,1.5,17.,rgba_hex(ACCENT_PRIMARY,1.));
         *ime = [cx,y,1.5,17.];
         if items.is_empty() {
@@ -79,25 +92,43 @@ pub(super) fn render_overlays(
             let hov = point_in_rect(ui.hover_pos, rr);
             let selected = start + i == ui.agent_index;
             if hov || selected {
-                layer.push_rounded_rect(
+                let row_y = rr[1] + if selected {ui.menu_motion.offset(ui.agent_index,i,visible,row_h)} else {0.};
+                layer.push_gradient_rect(
                     rr[0],
-                    rr[1] + if selected {ui.menu_motion.offset(ui.agent_index,i,visible,row_h)} else {0.},
+                    row_y,
                     rr[2],
                     rr[3],
-                    6.0,
-                    if selected { rgba_hex(ACCENT_PRIMARY, 0.14) } else { rgba_hex(BG_HOVER, 1.0) },
-                    0.0,
-                    [0.0; 4],
+                    7.0,
+                    if selected { rgba_hex(ACCENT_PRIMARY, 0.2) } else { rgba_hex(BG_HOVER, 0.72) },
+                    if selected { rgba_hex(ACCENT_PRIMARY, 0.11) } else { rgba_hex(BG_HOVER, 0.55) },
+                    if selected { 1.0 } else { 0.0 },
+                    if selected { rgba_hex(ACCENT_PRIMARY, 0.35) } else { [0.0; 4] },
+                    if selected { 0.06 } else { 0.0 },
                 );
-            }
-            let icon_x=mx+18.;
-            if !ui.ascii_icons {
-                if !draw_agent_mark(layer,atlas,*ag,false,[icon_x,ry+rr[3]*0.5],16.,1.) {
-                    layer.push_text(atlas,"◇",icon_x,text_y_centered(ry,rr[3],15.),15.,
-                        TEXT_SECONDARY,1.,false,false,None);
+                if selected {
+                    layer.push_rounded_rect(rr[0] + 1.0, row_y + 7.0, 2.5, rr[3] - 14.0, 1.25, rgba_hex(ACCENT_PRIMARY, 0.95), 0.0, [0.0; 4]);
                 }
             }
-            let tx=icon_x+if ui.ascii_icons {0.}else{28.};
+            let icon_x=mx+16.;
+            let ag_tint = if *ag == AgentKind::Shell { ACCENT_PRIMARY } else { agent_color(*ag) };
+            if !ui.ascii_icons {
+                let plate = 24.0;
+                layer.push_rounded_rect(
+                    icon_x,
+                    ry + (rr[3] - plate) * 0.5,
+                    plate,
+                    plate,
+                    6.0,
+                    rgba_hex(ag_tint, if selected { 0.2 } else { 0.11 }),
+                    0.5,
+                    rgba_hex(ag_tint, if selected { 0.32 } else { 0.18 }),
+                );
+                if !draw_agent_mark(layer,atlas,*ag,false,[icon_x+4.5,ry+rr[3]*0.5],15.,1.) {
+                    layer.push_text(atlas,"◇",icon_x+6.0,text_y_centered(ry,rr[3],14.),14.,
+                        ag_tint,1.,false,false,None);
+                }
+            }
+            let tx=icon_x+if ui.ascii_icons {0.}else{34.};
             let name=if *ag==AgentKind::Claude {"Claude Code"}else{friendly_agent_name(*ag)};
             let right_note = if let Some(q) = telemetry.quotas.get(ag) {
                 q.windows
@@ -167,16 +198,18 @@ pub(super) fn render_overlays(
         let row_h = ((ui.height - hy - 60.) / lines.len() as f32).clamp(18., 23.);
         let hh = 52.0 + lines.len() as f32 * row_h;
         let layer = draw.add_layer(None);
-        layer.push_shadow(hx, hy, hw, hh, 10.0, 14.0, rgba_hex(0x000000, 0.55));
-        layer.push_rounded_rect(
+        layer.push_drop_shadow(hx, hy, hw, hh, 12.0, 26.0, 12.0, rgba_hex(0x000000, 0.58));
+        layer.push_gradient_rect(
             hx,
             hy,
             hw,
             hh,
-            10.0,
-            rgba_hex(BG_L2, 1.),
+            12.0,
+            rgba_hex(BG_L2, 0.99),
+            rgba_hex(BG_L1_FOCUSED, 0.99),
             1.0,
-            rgba_hex(BORDER_STRONG, 1.0),
+            rgba_hex(BORDER_STRONG, 0.95),
+            0.08,
         );
         hits.push(HitRegion {
             rect: [hx, hy, hw, hh],
@@ -235,9 +268,9 @@ pub(super) fn render_overlays(
                 kw,
                 18.0,
                 4.0,
-                rgba_hex(BG_L2, 1.0),
-                0.0,
-                [0.0; 4],
+                rgba_hex(BG_L3, 0.85),
+                0.75,
+                rgba_hex(BORDER_SUBTLE, 0.9),
             );
             layer.push_text(atlas, key_s, hx + 22.0, ly + 1.0, 10.5, TEXT_PRIMARY, 1.0, true, false, None);
             layer.push_text(

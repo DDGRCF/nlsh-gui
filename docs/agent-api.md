@@ -54,7 +54,7 @@ UI 支持聚焦、放大、还原、隐藏、调出、分屏、缩放、排列�
 | create | project | 新建空白工程并切换 |
 | save | project | 将当前布局保存为新工程，原位置保留空白终端 |
 | move | project, panes | 将当前工程的面板 ID 数组移入目标工程 |
-| rename | pane, title | 手动标题停止自动总结，空字符串恢复 |
+| rename | pane, title | 手动标题优先，空字符串恢复 Agent 或终端原生标题 |
 | fork | pane | 使用现有分叉逻辑，新面板 ID 在 result.created |
 | handoff | pane, agent，可选 note | 通过会话 ID 提议交接，返回 pending_confirmation 和 session_id |
 

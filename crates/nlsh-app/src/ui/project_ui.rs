@@ -91,16 +91,19 @@ pub(super) fn render(
         } + super::menu::FOOTER;
         let y = ((ui.height - height) * 0.38).max(0.);
         let layer = draw.add_layer(None);
-        layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.45));
-        layer.push_rounded_rect(
+        layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.46));
+        layer.push_drop_shadow(x, y, w, height, 12., 26., 12., rgba_hex(0, 0.56));
+        layer.push_gradient_rect(
             x,
             y,
             w,
             height,
             12.,
             rgba_hex(BG_L2, 1.),
+            rgba_hex(BG_L1_FOCUSED, 1.),
             1.,
-            rgba_hex(BORDER_STRONG, 1.),
+            rgba_hex(BORDER_STRONG, 0.95),
+            0.08,
         );
         let title = match e.action {
             Some(ProjectAction::New) => "新建工程",
@@ -200,23 +203,25 @@ pub(super) fn render(
         .round()
         .max(8.);
     let layer = draw.add_layer(None);
-    layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.38));
-    layer.push_shadow(x, y, w, h, 12., 16., rgba_hex(0, 0.45));
-    layer.push_rounded_rect(
+    layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.46));
+    layer.push_drop_shadow(x, y, w, h, 12., 28., 12., rgba_hex(0, 0.58));
+    layer.push_gradient_rect(
         x,
         y,
         w,
         h,
         12.,
         rgba_hex(BG_L2, 1.),
+        rgba_hex(BG_L1_FOCUSED, 1.),
         1.,
-        rgba_hex(BORDER_STRONG, 1.),
+        rgba_hex(BORDER_STRONG, 0.95),
+        0.08,
     );
     layer.push_text(
         atlas,
         "工程",
         x + 18.,
-        y + 15.,
+        y + 13.,
         14.,
         TEXT_PRIMARY,
         1.,
@@ -224,31 +229,31 @@ pub(super) fn render(
         true,
         None,
     );
+    layer.push_rect(x + 14., y + 39., w - 28., 1., rgba_hex(BORDER_SUBTLE, 0.72));
     for (i, (name, count, cold)) in m.entries.iter().enumerate().skip(start).take(visible) {
         let top = y + 44. + (i - start) as f32 * 40.;
         let rect = [x + 8., top, w - 16., 38.];
         if i == selected || point_in_rect(ui.hover_pos, rect) {
-            layer.push_rounded_rect(
+            let row_y = top + if i == selected {
+                ui.menu_motion.offset(selected, i - start, visible, 40.)
+            } else {
+                0.
+            };
+            layer.push_gradient_rect(
                 rect[0],
-                top + if i == selected {
-                    ui.menu_motion.offset(selected, i - start, visible, 40.)
-                } else {
-                    0.
-                },
+                row_y,
                 rect[2],
                 38.,
                 7.,
-                rgba_hex(
-                    if i == selected {
-                        ACCENT_PRIMARY
-                    } else {
-                        BG_HOVER
-                    },
-                    if i == selected { 0.16 } else { 0.85 },
-                ),
-                0.,
-                [0.; 4],
+                if i == selected { rgba_hex(ACCENT_PRIMARY, 0.2) } else { rgba_hex(BG_HOVER, 0.72) },
+                if i == selected { rgba_hex(ACCENT_PRIMARY, 0.11) } else { rgba_hex(BG_HOVER, 0.55) },
+                if i == selected { 1. } else { 0. },
+                if i == selected { rgba_hex(ACCENT_PRIMARY, 0.35) } else { [0.; 4] },
+                if i == selected { 0.05 } else { 0. },
             );
+            if i == selected {
+                layer.push_rounded_rect(rect[0] + 1., row_y + 8., 2.5, 22., 1.25, rgba_hex(ACCENT_PRIMARY, 0.95), 0., [0.; 4]);
+            }
         }
         let active = *name == m.current;
         let mut label = name.clone();
@@ -323,16 +328,19 @@ fn render_handoff(
     let x = (ui.width - w) * 0.5;
     let y = ((ui.height - height) * 0.42).max(0.);
     let layer = draw.add_layer(None);
-    layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.5));
-    layer.push_rounded_rect(
+    layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.52));
+    layer.push_drop_shadow(x, y, w, height, 12., 28., 12., rgba_hex(0, 0.6));
+    layer.push_gradient_rect(
         x,
         y,
         w,
         height,
         12.,
         rgba_hex(BG_L2, 1.),
+        rgba_hex(BG_L1_FOCUSED, 1.),
         1.,
-        rgba_hex(BORDER_STRONG, 1.),
+        rgba_hex(BORDER_STRONG, 0.95),
+        0.08,
     );
     super::menu::footer(layer, atlas, ui, hits, [x, y + height, w]);
     let height = height - super::menu::FOOTER;
@@ -377,13 +385,13 @@ fn render_handoff(
         y + 72.,
         w - 32.,
         height - 121.,
-        7.,
+        8.,
         rgba_hex(
             if e.replace { ACCENT_PRIMARY } else { BG_L0 },
             if e.replace { 0.18 } else { 1. },
         ),
         1.,
-        rgba_hex(ACCENT_PRIMARY, 0.7),
+        rgba_hex(if e.replace { ACCENT_PRIMARY } else { BORDER_SUBTLE }, 0.95),
     );
     let mut text = e.text.clone();
     if let Some((pre, _)) = &ui.ime_preedit {

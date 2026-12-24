@@ -12,13 +12,14 @@ use winit::window::Window;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Pod, Zeroable)]
 pub struct RectInstance {
-    pub rect: [f32; 4],       // x, y, w, h (逻辑像素)
-    pub fill_color: [f32; 4], // rgba
-    pub border_color: [f32; 4],
+    pub rect: [f32; 4],              // x, y, w, h (逻辑像素)
+    pub fill_color: [f32; 4],        // rgba (顶部色)
+    pub border_color: [f32; 4],      // rgba
+    pub fill_color_bottom: [f32; 4], // rgba (底部色，用于垂直渐变)
     pub radius: f32,
     pub border_width: f32,
-    pub softness: f32, // >0: SDF 柔和投影/光晕; 0: 常规抗锯齿圆角矩形
-    pub _pad: f32,
+    pub softness: f32,      // >0: SDF 柔和投影/光晕; 0: 常规抗锯齿圆角矩形
+    pub top_highlight: f32, // >0: 顶边 1px 细腻内高光 alpha
 }
 
 #[repr(C)]
@@ -60,18 +61,58 @@ impl DrawLayer {
         border_width: f32,
         border_color: [f32; 4],
     ) {
+        self.push_gradient_rect(
+            x,
+            y,
+            w,
+            h,
+            radius,
+            fill,
+            fill,
+            border_width,
+            border_color,
+            0.0,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_gradient_rect(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        radius: f32,
+        top_fill: [f32; 4],
+        bottom_fill: [f32; 4],
+        border_width: f32,
+        border_color: [f32; 4],
+        top_highlight: f32,
+    ) {
         if w <= 0.0 || h <= 0.0 {
             return;
         }
         self.rects.push(RectInstance {
             rect: [x, y, w, h],
-            fill_color: fill,
+            fill_color: top_fill,
             border_color,
+            fill_color_bottom: bottom_fill,
             radius,
             border_width,
             softness: 0.0,
-            _pad: 0.0,
+            top_highlight,
         });
+    }
+
+    /// 精确矢量关闭叉号，避免文本字形在不同字号/DPI 下偏移或线宽不一致。
+    pub fn push_cross(&mut self, cx: f32, cy: f32, half: f32, thickness: f32, color: [f32; 4]) {
+        let steps = (half * 4.0).ceil().max(6.0) as i32;
+        let t = thickness.max(1.0);
+        for i in -steps..=steps {
+            let d = (i as f32 / steps as f32) * half;
+            self.push_rect(cx + d - t * 0.5, cy + d - t * 0.5, t, t, color);
+            self.push_rect(cx + d - t * 0.5, cy - d - t * 0.5, t, t, color);
+        }
     }
 
     pub fn push_shadow(
@@ -84,18 +125,34 @@ impl DrawLayer {
         softness: f32,
         color: [f32; 4],
     ) {
+        self.push_drop_shadow(x, y, w, h, radius, softness, 0.0, color);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_drop_shadow(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        radius: f32,
+        softness: f32,
+        offset_y: f32,
+        color: [f32; 4],
+    ) {
         if w <= 0.0 || h <= 0.0 || softness <= 0.0 {
             return;
         }
         let pad = softness;
         self.rects.push(RectInstance {
-            rect: [x - pad, y - pad, w + pad * 2.0, h + pad * 2.0],
+            rect: [x - pad, y + offset_y - pad, w + pad * 2.0, h + pad * 2.0],
             fill_color: color,
             border_color: [0.0; 4],
+            fill_color_bottom: color,
             radius: radius + pad * 0.65,
             border_width: 0.0,
             softness,
-            _pad: 0.0,
+            top_highlight: 0.0,
         });
     }
 
@@ -205,9 +262,11 @@ struct VsIn {
     @location(1) rect: vec4<f32>,
     @location(2) fill_color: vec4<f32>,
     @location(3) border_color: vec4<f32>,
-    @location(4) radius: f32,
-    @location(5) border_width: f32,
-    @location(6) softness: f32,
+    @location(4) fill_color_bottom: vec4<f32>,
+    @location(5) radius: f32,
+    @location(6) border_width: f32,
+    @location(7) softness: f32,
+    @location(8) top_highlight: f32,
 };
 
 struct VsOut {
@@ -216,9 +275,11 @@ struct VsOut {
     @location(1) half_size: vec2<f32>,
     @location(2) fill_color: vec4<f32>,
     @location(3) border_color: vec4<f32>,
-    @location(4) radius: f32,
-    @location(5) border_width: f32,
-    @location(6) softness: f32,
+    @location(4) fill_color_bottom: vec4<f32>,
+    @location(5) radius: f32,
+    @location(6) border_width: f32,
+    @location(7) softness: f32,
+    @location(8) top_highlight: f32,
 };
 
 @vertex
@@ -234,9 +295,11 @@ fn vs_main(in: VsIn) -> VsOut {
     out.local_pos = in.pos * in.rect.zw - out.half_size;
     out.fill_color = in.fill_color;
     out.border_color = in.border_color;
+    out.fill_color_bottom = in.fill_color_bottom;
     out.radius = min(in.radius, min(out.half_size.x, out.half_size.y));
     out.border_width = in.border_width;
     out.softness = in.softness;
+    out.top_highlight = in.top_highlight;
     return out;
 }
 
@@ -260,10 +323,20 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     if (outer_alpha <= 0.001) {
         discard;
     }
-    var col = in.fill_color;
+    let grad_t = clamp((in.local_pos.y + in.half_size.y) / max(in.half_size.y * 2.0, 1.0), 0.0, 1.0);
+    var col = mix(in.fill_color, in.fill_color_bottom, grad_t);
+    if (in.top_highlight > 0.001) {
+        let top_dist = in.local_pos.y + in.half_size.y - in.border_width;
+        let rim = (1.0 - smoothstep(0.0, 1.35, abs(top_dist)))
+            * step(0.0, top_dist + 0.6)
+            * (1.0 - smoothstep(-in.border_width - 1.5, -in.border_width + 0.2, d));
+        let edge_fade = smoothstep(0.0, in.radius * 0.85 + 6.0, in.half_size.x - abs(in.local_pos.x));
+        let hl = in.top_highlight * rim * edge_fade;
+        col = vec4<f32>(mix(col.rgb, vec3<f32>(1.0, 1.0, 1.0), hl), max(col.a, hl * 0.65));
+    }
     if (in.border_width > 0.0) {
         let border_mix = smoothstep(-in.border_width - aa, -in.border_width + aa, d);
-        col = mix(in.fill_color, in.border_color, border_mix);
+        col = mix(col, in.border_color, border_mix);
     }
     return vec4<f32>(col.rgb, col.a * outer_alpha);
 }
@@ -487,16 +560,26 @@ impl PipelineResources {
                 wgpu::VertexAttribute {
                     offset: 48,
                     shader_location: 4,
-                    format: wgpu::VertexFormat::Float32,
+                    format: wgpu::VertexFormat::Float32x4,
                 },
                 wgpu::VertexAttribute {
-                    offset: 52,
+                    offset: 64,
                     shader_location: 5,
                     format: wgpu::VertexFormat::Float32,
                 },
                 wgpu::VertexAttribute {
-                    offset: 56,
+                    offset: 68,
                     shader_location: 6,
+                    format: wgpu::VertexFormat::Float32,
+                },
+                wgpu::VertexAttribute {
+                    offset: 72,
+                    shader_location: 7,
+                    format: wgpu::VertexFormat::Float32,
+                },
+                wgpu::VertexAttribute {
+                    offset: 76,
+                    shader_location: 8,
                     format: wgpu::VertexFormat::Float32,
                 },
             ],

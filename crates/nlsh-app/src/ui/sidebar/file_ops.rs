@@ -1,5 +1,5 @@
 //! Freeze the selected paths when opening a dialog. All filesystem operations run on workers.
-use crate::ui::cockpit::{HitRegion, HitTarget, UiState};
+use crate::ui::cockpit::{point_in_rect, HitRegion, HitTarget, UiState};
 use crate::render::{theme::*, DrawList, GlyphAtlas};
 use anyhow::{ensure, Context, Result};
 use std::{
@@ -306,15 +306,18 @@ pub fn render(
     let y = (ui.height - h) / 2.;
     let layer = draw.add_layer(None);
     layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.48));
-    layer.push_rounded_rect(
+    layer.push_drop_shadow(x, y, w, h, 12., 28., 12., rgba_hex(0, 0.58));
+    layer.push_gradient_rect(
         x,
         y,
         w,
         h,
         12.,
         rgba_hex(BG_L2, 1.),
+        rgba_hex(BG_L1_FOCUSED, 1.),
         1.,
-        rgba_hex(BORDER_STRONG, 1.),
+        rgba_hex(BORDER_STRONG, 0.95),
+        0.08,
     );
     let left = x + 18.;
     let accent = if d.kind == Kind::Trash {
@@ -471,12 +474,14 @@ pub fn render(
         false,
         Some(w - if info || failed { 120. } else { 198. }),
     );
+    layer.push_rect(x + 16., bottom - 10., w - 32., 1., rgba_hex(BORDER_SUBTLE, 0.72));
     for (confirm, label, offset) in [(false, "取消", 168.), (true, ok, 90.)] {
         if (!confirm && info) || d.busy || (confirm && !info && !d.ready()) {
             continue;
         }
         let offset = if failed { 90. } else { offset };
         let rect = [x + w - offset, bottom, 72., 28.];
+        let hover = point_in_rect(ui.hover_pos, rect);
         let color = if confirm { accent } else { TEXT_SECONDARY };
         layer.push_rounded_rect(
             rect[0],
@@ -484,21 +489,29 @@ pub fn render(
             72.,
             28.,
             6.,
-            rgba_hex(color, 0.14),
-            0.,
-            [0.; 4],
+            if confirm {
+                rgba_hex(color, if hover { 0.28 } else { 0.18 })
+            } else {
+                rgba_hex(if hover { BG_HOVER } else { BG_L3 }, 0.88)
+            },
+            0.85,
+            if confirm {
+                rgba_hex(color, if hover { 0.7 } else { 0.45 })
+            } else {
+                rgba_hex(BORDER_SUBTLE, 0.95)
+            },
         );
-        let width = atlas.measure_text_width(label, 12., false);
+        let width = atlas.measure_text_width_bold(label, 12., false, confirm);
         layer.push_text(
             atlas,
             label,
             rect[0] + (72. - width) / 2.,
-            bottom + 6.,
+            super::super::cockpit::text_y_centered(rect[1], 28., 12.),
             12.,
-            color,
+            if confirm || hover { color } else { TEXT_SECONDARY },
             1.,
             false,
-            false,
+            confirm,
             None,
         );
         hits.push(HitRegion {

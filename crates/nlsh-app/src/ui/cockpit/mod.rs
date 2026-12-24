@@ -169,7 +169,6 @@ pub struct UiState {
     pub model_loading: bool,
     pub starting: HashMap<PaneId, u64>,
     pub queued_inputs: usize,
-    pub bg_summarizing: bool,
     pub anim_phase: f32,
     pub recalled_tools: Vec<String>,
     pub inline_banner: Option<InlineBanner>,
@@ -270,7 +269,6 @@ impl Default for UiState {
             model_loading: false,
             starting: HashMap::new(),
             queued_inputs: 0,
-            bg_summarizing: false,
             anim_phase: 0.0,
             recalled_tools: Vec::new(),
             inline_banner: None,
@@ -435,7 +433,7 @@ pub(super) fn draw_agent_mark(layer:&mut DrawLayer,atlas:&mut GlyphAtlas,agent:A
 
 pub(super) fn session_title(r: &nlsh_layout::PaneRecord) -> Option<&str> {
     let title = r.display_title();
-    if r.agent == AgentKind::Shell && r.manual_title.is_none() && r.l2_title.is_none()
+    if r.agent == AgentKind::Shell && r.manual_title.is_none() && r.session_title.is_none()
         && (!r.command_running || matches!(title,"Shell 终端"|"新终端会话"|"常驻 Bash 终端"|"")) {
         return std::path::Path::new(&r.cwd).file_name().and_then(|s|s.to_str())
             .or_else(|| (!r.cwd.is_empty()).then_some(r.cwd.as_str()));
@@ -627,6 +625,14 @@ pub fn render_cockpit(
     });
     let mut over_float = false;
     let mut divider_index = None;
+    let modal_open = ui.agent_menu_open
+        || ui.settings.is_some()
+        || ui.palette.is_some()
+        || ui.projects.selected.is_some()
+        || ui.projects.editor.is_some()
+        || ui.git_picker.is_some()
+        || ui.picker.is_some()
+        || (ui.runs.open && ui.run_height() == 0.);
 
     let mut terminal_ime = None;
     for (pane_id, vis, is_focused) in pane_render_items {
@@ -639,6 +645,7 @@ pub fn render_cockpit(
             hits.push(HitRegion { rect: vis.rect, target: HitTarget::PaneBody(pane_id) });
         }
         let focus_t = vis.focus_t;
+        let focus_fx = focus_t * if modal_open { 0.25 } else { 1.0 };
         let appear_t = vis.appear_t;
         let slide_y = vis.stack_slide_y.clamp(-term_pad_y, term_pad_y);
 
@@ -646,47 +653,55 @@ pub fn render_cockpit(
         let agent = rec.map(|r| r.agent).unwrap_or(AgentKind::Shell);
         let edge_col = focus_edge_color(agent);
 
-        // 面板底板：聚焦面板清晰边缘高亮 + 紧致外光晕 + Swap/Zoom Z轴悬浮投影
+        // 面板底板：克制精致的 1px 融合边框 + 顶边微高光 + 浮窗偏移投影
         {
             let bg_layer = draw.add_layer(None);
             if floating {
-                bg_layer.push_shadow(px, py, pw, ph, PANE_RADIUS, 18., rgba_hex(0, 0.5));
+                bg_layer.push_drop_shadow(px, py, pw, ph, PANE_RADIUS, 26., 10., rgba_hex(0, 0.58));
             }
             if vis.z_boost > 0.01 {
+                bg_layer.push_drop_shadow(
+                    px,
+                    py,
+                    pw,
+                    ph,
+                    PANE_RADIUS,
+                    14.0 * vis.z_boost,
+                    6.0 * vis.z_boost,
+                    rgba_hex(0x000000, 0.4 * vis.z_boost),
+                );
+            }
+            if focus_fx > 0.02 {
                 bg_layer.push_shadow(
                     px,
                     py,
                     pw,
                     ph,
                     PANE_RADIUS,
-                    12.0 * vis.z_boost,
-                    rgba_hex(0x000000, 0.34 * vis.z_boost),
+                    7.0,
+                    rgba_hex(edge_col, 0.11 * focus_fx * appear_t),
                 );
             }
-            if focus_t > 0.02 {
-                bg_layer.push_shadow(
-                    px,
-                    py,
-                    pw,
-                    ph,
-                    PANE_RADIUS,
-                    6.0,
-                    rgba_hex(edge_col, 0.22 * focus_t * appear_t),
-                );
-            }
-            bg_layer.push_rounded_rect(
+            let focused_border = lerp_rgba(
+                rgba_hex(BORDER_STRONG, 0.9 * appear_t),
+                rgba_hex(edge_col, 0.85 * appear_t),
+                0.58,
+            );
+            bg_layer.push_gradient_rect(
                 px,
                 py,
                 pw,
                 ph,
                 PANE_RADIUS,
                 lerp_hex(BG_PANE_UNFOCUSED, BG_L1_FOCUSED, focus_t, appear_t),
-                1.0 + 0.5 * focus_t,
+                lerp_hex(BG_PANE_UNFOCUSED, BG_L1, focus_t, appear_t),
+                1.0 + 0.25 * focus_fx,
                 lerp_rgba(
-                    rgba_hex(BORDER_SUBTLE, 0.65 * appear_t),
-                    rgba_hex(edge_col, 0.92 * appear_t),
-                    focus_t,
+                    rgba_hex(BORDER_SUBTLE, 0.78 * appear_t),
+                    focused_border,
+                    focus_fx,
                 ),
+                (0.035 + 0.05 * focus_fx) * appear_t,
             );
         }
 
@@ -748,29 +763,40 @@ pub fn render_cockpit(
             }
         }
         let header_r = [px + 1.0, header_y, (pw - 2.0).max(10.0), PANE_HEADER_H];
-        layer.push_rect(
+        layer.push_gradient_rect(
             header_r[0],
             header_r[1],
             header_r[2],
             PANE_HEADER_H,
+            0.0,
             lerp_rgba(
-                rgba_hex(BG_L2, 0.24 * appear_t),
-                rgba_hex(BG_L2, 0.42 * appear_t),
+                rgba_hex(BG_L2, 0.32 * appear_t),
+                rgba_hex(BG_L2, 0.52 * appear_t),
                 focus_t,
             ),
+            lerp_rgba(
+                rgba_hex(BG_L2, 0.14 * appear_t),
+                rgba_hex(BG_L2, 0.24 * appear_t),
+                focus_t,
+            ),
+            0.0,
+            [0.0; 4],
+            0.0,
         );
         if let Some(r) = rec.filter(|r| r.agent.is_agent() && matches!(r.activity,AgentActivity::WaitingConfirm|AgentActivity::Error)) {
-            layer.push_rounded_rect(px+PANE_RADIUS,header_y,(pw-2.*PANE_RADIUS).max(1.),2.,1.,
-                rgba_hex(activity_color(r.activity),appear_t),0.,[0.;4]);
-        } else if focus_t > 0.02 && (layout.zoomed.is_none() || position.is_some()) {
-            let ind_w = ((pw - PANE_RADIUS * 2.4).max(16.0)) * (0.45 + 0.55 * focus_t);
+            let ind_w = (pw - PANE_RADIUS * 2.4).max(16.0);
+            layer.push_rounded_rect(px + (pw - ind_w) * 0.5, header_y + 0.5, ind_w, 1.5, 0.75,
+                rgba_hex(activity_color(r.activity), appear_t * 0.9), 0., [0.; 4]);
+        } else if focus_fx > 0.02 && (layout.zoomed.is_none() || position.is_some()) {
+            let max_ind = (pw - PANE_RADIUS * 3.0).max(20.0);
+            let ind_w = (max_ind * 0.38).clamp(28.0, 140.0).min(max_ind) * (0.65 + 0.35 * focus_fx);
             layer.push_rounded_rect(
                 px + (pw - ind_w) * 0.5,
-                header_y,
+                header_y + 0.5,
                 ind_w,
-                2.0,
-                1.0,
-                rgba_hex(edge_col, focus_t * appear_t),
+                1.5,
+                0.75,
+                rgba_hex(edge_col, 0.78 * focus_fx * appear_t),
                 0.0,
                 [0.0; 4],
             );
@@ -1125,9 +1151,9 @@ pub fn render_cockpit(
                 let x = w - width - 14.;
                 let y = TOP_BAR_H + if ui.notices.popup_until > now_ms { 84. } else { PANE_HEADER_H + 14. };
                 let layer = draw.add_layer(None);
-                layer.push_shadow(x, y, width, 42., 9., 10., rgba_hex(0, 0.36));
-                layer.push_rounded_rect(x, y, width, 42., 9., rgba_hex(BG_L2, 0.99), 1., rgba_hex(BORDER_STRONG, 1.));
-                layer.push_rect(x + 12., y + 12., 3., 18., rgba_hex(*accent, 1.));
+                layer.push_drop_shadow(x, y, width, 42., 9., 16., 6., rgba_hex(0, 0.5));
+                layer.push_gradient_rect(x, y, width, 42., 9., rgba_hex(BG_L3, 0.99), rgba_hex(BG_L2, 0.99), 1., rgba_hex(BORDER_STRONG, 0.95), 0.08);
+                layer.push_rounded_rect(x + 12., y + 12., 3., 18., 1.5, rgba_hex(*accent, 1.), 0., [0.; 4]);
                 layer.push_text(atlas, msg, x + 24., text_y_centered(y, 42., 12.), 12., TEXT_PRIMARY, 1., false, false, Some(width - 36.));
             }
         }

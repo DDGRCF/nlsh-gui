@@ -20,9 +20,20 @@ pub(super) fn render_command_dock(
             let layer = draw.add_layer(None);
             let width = (w - 24.).clamp(0., 560.);
             let y = TOP_BAR_H + 132.;
-            layer.push_rounded_rect(w-width-12., y, width, 34., 8., rgba_hex(BG_L2, 1.),
-                1., rgba_hex(BORDER_STRONG, 1.));
-            crate::ui::dock_status::tail(layer, atlas, ui, hits, w-20., y+17., width-16.);
+            layer.push_drop_shadow(w - width - 12., y, width, 36., 9., 16., 6., rgba_hex(0, 0.5));
+            layer.push_gradient_rect(
+                w - width - 12.,
+                y,
+                width,
+                36.,
+                9.,
+                rgba_hex(BG_L3, 0.99),
+                rgba_hex(BG_L2, 0.99),
+                1.,
+                rgba_hex(BORDER_STRONG, 0.95),
+                0.08,
+            );
+            crate::ui::dock_status::tail(layer, atlas, ui, hits, w-20., y+18., width-16.);
         } else if ui.hints.visible.is_some() {
             let layer=draw.add_layer(None);
             layer.push_rect(0.,dock_y-32.,w,32.,rgba_hex(BG_L0,0.98));
@@ -88,9 +99,9 @@ pub(super) fn render_command_dock(
             wr[2],
             wr[3],
             6.0,
-            rgba_hex(BG_L2, 1.0),
-            0.0,
-            [0.0; 4],
+            rgba_hex(BG_L2, 0.92),
+            0.75,
+            rgba_hex(BORDER_SUBTLE, 0.95),
         );
         layer.push_text(
             atlas,
@@ -127,20 +138,24 @@ pub(super) fn render_command_dock(
 
     let mode_col = if dock_focused { mode_col } else { TEXT_MUTED };
     if dock_focused {
-        layer.push_shadow(bar_x, bar_y, bar_w, bar_h, 10.0, 5.0, rgba_hex(ACCENT_PRIMARY, 0.18));
+        layer.push_shadow(bar_x, bar_y, bar_w, bar_h, 10.0, 7.0, rgba_hex(ACCENT_PRIMARY, 0.11));
     }
-    layer.push_rounded_rect(
+    let dock_border = if dock_focused {
+        lerp_rgba(rgba_hex(BORDER_STRONG, 0.9), rgba_hex(ACCENT_PRIMARY, 0.85), 0.58)
+    } else {
+        rgba_hex(BORDER_SUBTLE, 0.82)
+    };
+    layer.push_gradient_rect(
         bar_x,
         bar_y,
         bar_w,
         bar_h,
         10.0,
-        rgba_hex(BG_L1, 1.0),
-        if dock_focused { 1.5 } else { 1.0 },
-        rgba_hex(
-            if dock_focused { ACCENT_PRIMARY } else { BORDER_SUBTLE },
-            if dock_focused { 0.90 } else { 0.72 },
-        ),
+        rgba_hex(if dock_focused { BG_L1_FOCUSED } else { BG_L1 }, 1.0),
+        rgba_hex(BG_PANE_UNFOCUSED, 1.0),
+        if dock_focused { 1.25 } else { 1.0 },
+        dock_border,
+        if dock_focused { 0.075 } else { 0.035 },
     );
 
     // 框内左侧：嵌入模式芯片 + 轻量目标标识 + 细竖线
@@ -158,8 +173,8 @@ pub(super) fn render_command_dock(
         mode_r[3],
         6.0,
         rgba_hex(mode_col, if mode_hov { 0.22 } else { 0.13 }),
-        0.0,
-        [0.0; 4],
+        0.75,
+        rgba_hex(mode_col, if dock_focused { 0.32 } else { 0.18 }),
     );
     layer.push_text(
         atlas,

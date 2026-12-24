@@ -32,7 +32,7 @@ use crate::ui::cockpit::{
 };
 use crate::ui::sidebar::{ShellSidebarData, collect_tree, estimate_single_agent_quota_h};
 use anyhow::Result;
-use nlsh_brain::{build_env_prefix, BrainHandle, SummaryOutcome};
+use nlsh_brain::{build_env_prefix, BrainHandle};
 use nlsh_core::{
     clean_cmd, AgentActivity, AgentKind, AppConfig, Axis, Dir, DispatchOutcome, EnvSnapshot,
     FocusTarget, InputMode, ModelIntent, PaneId, SpawnLayout, UiOp,
@@ -97,11 +97,7 @@ enum AsyncResult {
         submitted: LayoutTree,
         res: Result<ModelIntent>,
     },
-    L2Summary {
-        sample: Option<(AgentKind, Vec<String>)>,
-        output_at: u64,
-        res: Result<(PaneId, SummaryOutcome)>,
-    },
+
 }
 
 struct DragState {
@@ -175,7 +171,6 @@ pub struct CockpitApp {
     diff_dirty: bool,
     stage_refresh: bool,
     stage_pending: bool,
-    last_summary_check: Instant,
     last_sidebar_cwd: String,
     last_sidebar_refresh: Instant,
     last_cwd_override_ms: HashMap<PaneId, u64>,
@@ -319,7 +314,6 @@ impl CockpitApp {
             diff_dirty: false,
             stage_refresh: false,
             stage_pending: false,
-            last_summary_check: Instant::now(),
             last_sidebar_cwd: String::new(),
             last_sidebar_refresh: Instant::now() - Duration::from_secs(10),
             last_cwd_override_ms: HashMap::new(),

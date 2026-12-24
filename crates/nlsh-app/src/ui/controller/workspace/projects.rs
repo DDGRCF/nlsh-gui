@@ -693,9 +693,6 @@ impl CockpitApp {
                 .get_mut(id)
                 .ok_or_else(|| anyhow::anyhow!("面板已关闭"))?;
             rec.manual_title = (!new.is_empty()).then(|| new.to_owned());
-            if new.is_empty() {
-                rec.cmd_count_since_summary = 2;
-            }
             return Ok(());
         }
         let new = name(new)?;

@@ -1,3 +1,4 @@
+mod titles;
 pub mod history;
 pub mod activity;
 pub mod context;

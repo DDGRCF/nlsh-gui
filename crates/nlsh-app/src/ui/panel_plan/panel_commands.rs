@@ -311,7 +311,7 @@ mod tests {
         check(&reg, "选中「项目12」那个窗口之后铺满窗口", "p12");
         check(&reg, "找标题是项目12的那个面板放大", "p12");
         let rec = reg.get_mut(PaneId(12)).unwrap();
-        rec.l2_title = Some("Rust，构建超时".into());
+        rec.session_title = Some("Rust，构建超时".into());
         check(&reg, "最大化「Rust，构建超时」", "p12");
         check(&reg, "放大标题包含rust的面板", "p12");
         for text in ["放大「项目12」", "找到项目并放大", "放大「」", "放大 p13"]

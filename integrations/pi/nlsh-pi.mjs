@@ -57,7 +57,7 @@ export default function register(pi) {
   const write = (op, desc, args, optional) =>
     tool(op, desc + "。仅按用户要求操作，使用最新 revision，失败后先查状态。", { revision: text, ...args }, optional);
   write("apply", "执行已预演的原始步骤，不支持关闭或原地替换", { steps });
-  write("rename", "固定面板标题，空标题恢复自动总结", { pane: text, title: text });
+  write("rename", "固定面板标题，空标题恢复 Agent 或终端原生标题", { pane: text, title: text });
   write("handoff", "从 capabilities.handoff.agents 选择已注册的目标，提议按会话 ID 交接，不复制对话，不需要填写摘要。note 只用于用户额外指令。等待界面确认。", { pane: text, agent: text, note: text }, ["note"]);
   write("fork", "分叉指定面板", { pane: text });
   write("switch", "切换工程", { project: text });

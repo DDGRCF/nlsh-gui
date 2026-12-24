@@ -327,16 +327,18 @@ pub fn render(
     let y = ((ui.height - h) * 0.5).floor();
     let layer = draw.add_layer(None);
     layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.56));
-    layer.push_shadow(x, y, w, h, 12., 16., rgba_hex(0, 0.45));
-    layer.push_rounded_rect(
+    layer.push_drop_shadow(x, y, w, h, 12., 28., 12., rgba_hex(0, 0.58));
+    layer.push_gradient_rect(
         x,
         y,
         w,
         h,
         12.,
+        rgba_hex(BG_L2, 1.),
         rgba_hex(BG_L1, 1.),
         1.,
-        rgba_hex(BORDER_STRONG, 1.),
+        rgba_hex(BORDER_STRONG, 0.95),
+        0.07,
     );
     hits.push(HitRegion {
         rect: [x, y, w, h],
@@ -394,10 +396,10 @@ pub fn render(
             y + 43.,
             left - 24.,
             32.,
-            6.,
+            7.,
             rgba_hex(BG_L0, 1.),
             1.,
-            rgba_hex(ACCENT_PRIMARY, 0.6),
+            rgba_hex(BORDER_SUBTLE, 0.9),
         );
         let query = if p.query.is_empty() {
             "搜索修改文件…".into()
@@ -502,9 +504,9 @@ pub fn render(
                     if r.group == 1 {
                         STATUS_GREEN
                     } else {
-                        TEXT_MUTED
+                        TEXT_SECONDARY
                     },
-                    1.,
+                    0.9,
                     false,
                     false,
                     None,
@@ -522,7 +524,7 @@ pub fn render(
         target: HitTarget::GitDiff,
     });
     if left > 0. {
-        layer.push_rect(dx, y, 1., bottom - y, rgba_hex(BORDER_STRONG, 1.));
+        layer.push_rect(dx, y + 1., 1., (bottom - y - 1.).max(0.), rgba_hex(BORDER_SUBTLE, 0.95));
     }
     let Some((_, r)) = p.target(s) else { return };
     let title = format!("{}   /   {}", GROUPS[r.group], r.path.display());
@@ -530,13 +532,13 @@ pub fn render(
         atlas,
         &title,
         dx + 16.,
-        y + 15.,
+        y + 14.,
         13.,
         TEXT_PRIMARY,
         1.,
         false,
         true,
-        Some(dw - 100.),
+        Some(dw - 110.),
     );
     let visible = p.preview_rows(ui.height,ui.git_busy);
     let start = p.scroll.min(p.lines.len().saturating_sub(visible));
@@ -545,40 +547,73 @@ pub fn render(
     } else {
         format!("{}/{}", start + 1, p.lines.len())
     };
+    let pos_w = atlas.measure_text_width(&pos, 10.5, true) + 12.;
+    let pos_x = dx + dw - 14. - pos_w;
+    layer.push_rounded_rect(
+        pos_x,
+        y + 12.,
+        pos_w,
+        19.,
+        5.,
+        rgba_hex(BG_L3, 0.8),
+        0.75,
+        rgba_hex(BORDER_SUBTLE, 0.9),
+    );
     layer.push_text(
         atlas,
         &pos,
-        dx + dw - 85.,
-        y + 16.,
-        11.,
-        TEXT_MUTED,
+        pos_x + 6.,
+        super::super::cockpit::text_y_centered(y + 12., 19., 10.5),
+        10.5,
+        TEXT_SECONDARY,
         1.,
         true,
         false,
         None,
     );
+    let code_y = y + 40.;
+    let code_h = (bottom - code_y - 6.).max(24.);
+    layer.push_rounded_rect(
+        dx + 10.,
+        code_y,
+        (dw - 20.).max(10.),
+        code_h,
+        8.,
+        rgba_hex(BG_L0, 0.96),
+        1.,
+        rgba_hex(BORDER_SUBTLE, 0.85),
+    );
     for (i, line) in p.lines.iter().enumerate().skip(start).take(visible) {
-        let top = y + 46. + (i - start) as f32 * 19.;
-        let col = if line.starts_with('+') {
-            STATUS_GREEN
+        let top = code_y + 6. + (i - start) as f32 * 19.;
+        if top + 19. > code_y + code_h {
+            break;
+        }
+        let is_meta = line.starts_with("diff --git ")
+            || line.starts_with("index ")
+            || line.starts_with("--- ")
+            || line.starts_with("+++ ");
+        let (col, tint) = if is_meta {
+            (TEXT_MUTED, None)
+        } else if line.starts_with('+') {
+            (STATUS_GREEN, Some(STATUS_GREEN))
         } else if line.starts_with('-') {
-            STATUS_RED
+            (STATUS_RED, Some(STATUS_RED))
         } else if line.starts_with("@@") {
-            ACCENT_BASH
+            (ACCENT_BASH, Some(ACCENT_BASH))
         } else {
-            TEXT_SECONDARY
+            (TEXT_SECONDARY, None)
         };
-        if col != TEXT_SECONDARY {
-            layer.push_rect(dx + 1., top, dw - 2., 19., rgba_hex(col, 0.085));
+        if let Some(bg_col) = tint {
+            layer.push_rect(dx + 11., top, (dw - 22.).max(4.), 19., rgba_hex(bg_col, 0.095));
         }
         layer.push_text(
             atlas,
-            &format!("{:>5}", i + 1),
-            dx + 5.,
+            &format!("{:>4}", i + 1),
+            dx + 16.,
             top + 2.,
             11.,
             TEXT_MUTED,
-            1.,
+            0.85,
             true,
             false,
             None,
@@ -593,7 +628,7 @@ pub fn render(
             1.,
             true,
             false,
-            Some(dw - 62.),
+            Some((dw - 68.).max(10.)),
         );
     }
 }

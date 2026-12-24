@@ -21,6 +21,8 @@ check: test build ## 检查脚本、桌面入口并执行无模型冒烟测试
 	@if command -v desktop-file-validate >/dev/null; then desktop-file-validate packaging/*.desktop; fi
 	@if command -v node >/dev/null; then for f in integrations/pi/*.mjs; do node --check "$$f" || exit 1; done; fi
 	python3 -B tests/test-headless.py
+	NLSH_TEST_BIN=target/release/nlsh-host python3 -B tests/test-headless.py
+	python3 -B tests/test-bootstrap.py
 	$(GUI) --no-model --smoke-test
 	git diff --check HEAD
 
@@ -29,6 +31,7 @@ run: build ## 启动独立开发窗口，关闭后结束
 
 desktop-test: build ## 验证 Agent 接口，需要图形桌面
 	python3 -B tests/test-agent.py
+	python3 -B tests/test-native-titles.py
 
 package: ## 构建并打包到 dist，不上传
 	./scripts/release.sh package

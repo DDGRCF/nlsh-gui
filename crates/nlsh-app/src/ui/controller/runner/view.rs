@@ -135,38 +135,50 @@ pub fn render(
         console,
     } = geometry(ui, expanded);
     let layer = draw.add_layer(None);
-    if ui.run_height() == 0. {
-        layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.34));
-        layer.push_shadow(x, y, w, h, 13., 20., rgba_hex(0, 0.42));
+    let floating = ui.run_height() == 0.;
+    let radius = if floating { 12. } else { PANE_RADIUS };
+    if floating {
+        layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.46));
+        layer.push_drop_shadow(x, y, w, h, radius, 28., 12., rgba_hex(0, 0.56));
     }
-    layer.push_rounded_rect(
+    layer.push_gradient_rect(
         x,
         y,
         w,
         h,
-        13.,
+        radius,
+        rgba_hex(BG_L1_FOCUSED, 1.),
         rgba_hex(BG_L1, 1.),
         1.,
-        rgba_hex(BORDER_STRONG, 1.),
+        rgba_hex(BORDER_STRONG, 0.9),
+        0.06,
     );
     hits.push(HitRegion {
         rect: [x, y, w, h],
         target: HitTarget::Run(Inside),
     });
     if !sharing && !confirm && (ui.height >= 590. || r.docked) {
-        let rect = [x + w - 111., y + 6., 52., 32.];
-        let color = if point_in_rect(ui.hover_pos, rect) {
-            TEXT_PRIMARY
-        } else {
-            TEXT_SECONDARY
-        };
+        let rect = [x + w - 92., y + 10., 46., 24.];
+        let hover = point_in_rect(ui.hover_pos, rect);
+        layer.push_rounded_rect(
+            rect[0],
+            rect[1],
+            rect[2],
+            rect[3],
+            6.,
+            rgba_hex(if hover { BG_HOVER } else { BG_L2 }, if hover { 1. } else { 0.8 }),
+            0.75,
+            rgba_hex(BORDER_SUBTLE, 0.9),
+        );
+        let label = if r.docked { "浮窗" } else { "停靠" };
+        let lw = atlas.measure_text_width(label, 11., false);
         layer.push_text(
             atlas,
-            if r.docked { "浮窗" } else { "停靠" },
-            rect[0] + 12.,
-            y + 16.,
-            11.5,
-            color,
+            label,
+            rect[0] + (rect[2] - lw) * 0.5,
+            text_y_centered(rect[1], rect[3], 11.),
+            11.,
+            if hover { TEXT_PRIMARY } else { TEXT_SECONDARY },
             1.,
             false,
             false,
@@ -189,28 +201,28 @@ pub fn render(
         atlas,
         heading,
         x + 20.,
-        y + 15.,
-        14.,
+        y + 13.,
+        13.5,
         TEXT_PRIMARY,
         1.,
         false,
         true,
-        Some(w - 104.),
+        Some(w - 118.),
     );
-    layer.push_text(
-        atlas,
-        "×",
-        x + w - 45.,
-        y + 17.,
-        11.,
-        TEXT_MUTED,
-        1.,
-        false,
-        false,
-        None,
+    let close_r = [x + w - 38., y + 10., 24., 24.];
+    let close_hov = point_in_rect(ui.hover_pos, close_r);
+    if close_hov {
+        layer.push_rounded_rect(close_r[0], close_r[1], close_r[2], close_r[3], 6., rgba_hex(STATUS_RED, 0.18), 0., [0.; 4]);
+    }
+    layer.push_cross(
+        close_r[0] + close_r[2] * 0.5,
+        close_r[1] + close_r[3] * 0.5,
+        4.0,
+        1.25,
+        rgba_hex(if close_hov { STATUS_RED } else { TEXT_MUTED }, 0.92),
     );
     hits.push(HitRegion {
-        rect: [x + w - 57., y + 5., 52., 36.],
+        rect: [x + w - 42., y + 6., 36., 32.],
         target: HitTarget::Run(Cancel),
     });
     if header >= 68. {
@@ -338,10 +350,10 @@ pub fn render(
             cy,
             cw,
             ch,
-            7.,
-            rgba_hex(0x12151d, 1.),
+            8.,
+            rgba_hex(BG_L0, 1.),
             1.,
-            rgba_hex(BORDER_STRONG, 0.8),
+            rgba_hex(BORDER_SUBTLE, 0.9),
         );
         let prompt = "运行后在这里显示输出";
         let tw = atlas.measure_text_width(prompt, 12., false);
@@ -403,16 +415,16 @@ pub fn render(
             cy,
             cw,
             ch,
-            7.,
-            rgba_hex(0x12151d, 1.),
+            8.,
+            rgba_hex(BG_L0, 1.),
             1.,
             rgba_hex(
                 if r.input {
                     ACCENT_PRIMARY
                 } else {
-                    BORDER_STRONG
+                    BORDER_SUBTLE
                 },
-                0.8,
+                if r.input { 0.72 } else { 0.9 },
             ),
         );
         let cols = ((cw - 20.) / atlas.mono_cell_w).floor() as u16;
@@ -490,35 +502,35 @@ pub fn render(
         edge -= bw;
         let rect = [edge, bottom - 37., bw, 28.];
         let hover = point_in_rect(ui.hover_pos, rect);
+        let primary_btn = matches!(a, Start);
         layer.push_rounded_rect(
             edge,
             bottom - 37.,
             bw,
             28.,
             6.,
-            rgba_hex(
-                color,
-                if hover {
-                    0.16
-                } else if matches!(a, Start) {
-                    0.08
-                } else {
-                    0.
-                },
-            ),
-            0.,
-            [0.; 4],
+            if primary_btn {
+                rgba_hex(color, if hover { 0.28 } else { 0.18 })
+            } else {
+                rgba_hex(if hover { BG_HOVER } else { BG_L2 }, if hover { 0.95 } else { 0.75 })
+            },
+            0.85,
+            if primary_btn {
+                rgba_hex(color, if hover { 0.7 } else { 0.45 })
+            } else {
+                rgba_hex(BORDER_SUBTLE, 0.95)
+            },
         );
         layer.push_text(
             atlas,
             label,
             edge + 11.,
-            bottom - 31.,
+            text_y_centered(bottom - 37., 28., 11.5),
             11.5,
-            color,
+            if primary_btn || hover { color } else { TEXT_SECONDARY },
             1.,
             false,
-            false,
+            primary_btn,
             None,
         );
         hits.push(HitRegion {

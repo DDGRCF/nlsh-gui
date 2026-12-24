@@ -67,14 +67,14 @@ fn agent_mark_replaces_repeated_name_but_keeps_manual_titles() {
     assert!(matches!(agent_mark(AgentKind::Shell, false), Some(AgentMark::Terminal)));
     assert!(agent_mark(AgentKind::Shell, true).is_none());
     rec.agent = AgentKind::Codex;
-    rec.l2_title = Some("Codex 会话".into());
+    rec.session_title = Some("Codex 会话".into());
     assert!(agent_mark(rec.agent, false).is_some());
     assert!(agent_mark(rec.agent, true).is_none());
     assert_eq!(session_title(&rec), None);
     rec.manual_title = Some("Codex".into());
     assert_eq!(session_title(&rec), Some("Codex"));
     rec.manual_title = None;
-    rec.l2_title = Some("构建失败".into());
+    rec.session_title = Some("构建失败".into());
     assert_eq!(session_title(&rec), Some("构建失败"));
 }
 

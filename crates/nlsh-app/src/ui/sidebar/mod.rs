@@ -160,15 +160,17 @@ pub fn render_sidebar(
     // 侧边栏外框
     {
         let bg_layer = draw.add_layer(None);
-        bg_layer.push_rounded_rect(
+        bg_layer.push_gradient_rect(
             sb_x,
             sb_y,
             sb_w,
             sb_h,
             PANE_RADIUS,
             rgba_hex(if expanded { BG_L1 } else { BG_PANE_UNFOCUSED }, 1.0),
+            rgba_hex(BG_PANE_UNFOCUSED, 1.0),
             1.0,
-            rgba_hex(BORDER_SUBTLE, 0.8),
+            rgba_hex(BORDER_SUBTLE, 0.85),
+            0.035,
         );
     }
 
@@ -428,9 +430,9 @@ fn render_squashed_sidebar(
         tog_r[2],
         tog_r[3],
         6.0,
-        rgba_hex(if tog_hov { BG_HOVER } else { BG_L2 }, 1.0),
-        0.0,
-        [0.0; 4],
+        rgba_hex(if tog_hov { BG_HOVER } else { BG_L2 }, 0.95),
+        0.75,
+        rgba_hex(BORDER_SUBTLE, 0.9),
     );
     let chv_w = atlas.measure_text_width("»", 12.5, false);
     layer.push_text(
@@ -481,25 +483,36 @@ fn render_squashed_sidebar(
         );
     } else {
         let center = sb_x + sb_w * 0.5;
+        let ag_col = agent_color(agent);
+        layer.push_rounded_rect(
+            center - 13.0,
+            cur_y - 3.0,
+            26.0,
+            26.0,
+            6.5,
+            rgba_hex(ag_col, 0.14),
+            0.5,
+            rgba_hex(ag_col, 0.28),
+        );
         if !super::cockpit::draw_agent_mark(
-            layer, atlas, agent, ui.ascii_icons, [center - 8.0, cur_y + 9.0], 16.0, 1.0,
+            layer, atlas, agent, ui.ascii_icons, [center - 7.5, cur_y + 10.0], 15.0, 1.0,
         ) {
             let sym = agent.symbol(ui.ascii_icons);
-            let sw = atlas.measure_text_width_bold(sym, 12.5, false, true);
+            let sw = atlas.measure_text_width_bold(sym, 12.0, false, true);
             layer.push_text(
                 atlas,
                 sym,
                 center - sw * 0.5,
-                text_y_centered(cur_y, 18.0, 12.5),
-                12.5,
-                agent_color(agent),
+                text_y_centered(cur_y - 2.0, 24.0, 12.0),
+                12.0,
+                ag_col,
                 1.0,
                 false,
                 true,
                 None,
             );
         }
-        cur_y += 24.0;
+        cur_y += 30.0;
         let pct = telemetry
             .quotas
             .get(&agent)
@@ -529,16 +542,27 @@ fn render_squashed_sidebar(
     });
 
     // 底部提示点击展开
-    let bot_r = [sb_x + 4.0, sb_y + sb_h - 30.0, sb_w - 8.0, 24.0];
-    let bw = atlas.measure_text_width("»", 11.0, false);
+    let bot_r = [sb_x + (sb_w - 26.0) * 0.5, sb_y + sb_h - 30.0, 26.0, 24.0];
+    let bot_hov = point_in_rect(ui.hover_pos, bot_r);
+    layer.push_rounded_rect(
+        bot_r[0],
+        bot_r[1],
+        bot_r[2],
+        bot_r[3],
+        6.0,
+        rgba_hex(if bot_hov { BG_HOVER } else { BG_L2 }, if bot_hov { 0.95 } else { 0.7 }),
+        0.75,
+        rgba_hex(BORDER_SUBTLE, 0.8),
+    );
+    let bw = atlas.measure_text_width("»", 11.5, false);
     layer.push_text(
         atlas,
         "»",
         sb_x + (sb_w - bw) * 0.5,
-        text_y_centered(bot_r[1], bot_r[3], 11.0),
-        11.0,
-        TEXT_MUTED,
-        0.75,
+        text_y_centered(bot_r[1], bot_r[3], 11.5),
+        11.5,
+        if bot_hov { TEXT_PRIMARY } else { TEXT_SECONDARY },
+        1.0,
         false,
         false,
         None,
@@ -550,15 +574,24 @@ fn render_squashed_sidebar(
 }
 
 fn draw_vertical_gauge(layer: &mut DrawLayer, x: f32, y: f32, h: f32, used_pct: u8, color: u32) {
-    layer.push_rounded_rect(x, y, 4.0, h, 2.0, rgba_hex(BG_L2, 1.0), 0.0, [0.0; 4]);
-    let fill_h = (h * (used_pct as f32 / 100.0).clamp(0.05, 1.0)).max(3.0);
+    layer.push_rounded_rect(
+        x,
+        y,
+        4.5,
+        h,
+        2.25,
+        rgba_hex(BG_L2, 1.0),
+        0.5,
+        rgba_hex(BORDER_SUBTLE, 0.85),
+    );
+    let fill_h = (h * (used_pct as f32 / 100.0).clamp(0.05, 1.0)).max(4.0);
     layer.push_rounded_rect(
         x,
         y + (h - fill_h),
-        4.0,
+        4.5,
         fill_h,
-        2.0,
-        rgba_hex(color, 0.92),
+        2.25,
+        rgba_hex(color, 0.94),
         0.0,
         [0.0; 4],
     );
@@ -609,18 +642,29 @@ fn render_single_agent_quota_card(
         atlas.measure_text_width(model, 10.0, false).min(limit)
     };
     let plan_w = if model_w > 0.0 { available - model_w - gap } else { available };
-    if !plan.is_empty() && plan_w > 0.0 {
+    if !plan.is_empty() && plan_w > 12.0 {
+        let pw = (atlas.measure_text_width(plan, 9.5, false) + 10.0).min(plan_w);
+        layer.push_rounded_rect(
+            cx + label_w + gap,
+            card_y - 1.0,
+            pw,
+            16.0,
+            4.5,
+            rgba_hex(BG_L2, 0.95 * alpha),
+            0.75,
+            rgba_hex(BORDER_SUBTLE, 0.9 * alpha),
+        );
         layer.push_text(
             atlas,
             plan,
-            cx + label_w + gap,
-            card_y + 1.0,
-            10.0,
-            TEXT_MUTED,
+            cx + label_w + gap + 5.0,
+            text_y_centered(card_y - 1.0, 16.0, 9.5),
+            9.5,
+            TEXT_SECONDARY,
             alpha,
             false,
             false,
-            Some(plan_w),
+            Some((pw - 10.0).max(4.0)),
         );
     }
     if model_w > 0.0 {
@@ -684,11 +728,20 @@ fn render_single_agent_quota_card(
                     true,
                     None,
                 );
-                layer.push_rounded_rect(cx, wy + 17.0, cw_in, 4.5, 2.25, rgba_hex(BG_L2, alpha), 0.0, [0.0; 4]);
+                layer.push_rounded_rect(
+                    cx,
+                    wy + 17.0,
+                    cw_in,
+                    4.5,
+                    2.25,
+                    rgba_hex(BG_L2, alpha),
+                    0.5,
+                    rgba_hex(BORDER_SUBTLE, 0.8 * alpha),
+                );
                 let fw = if anim_pct <= 0.2 {
                     0.0
                 } else {
-                    (cw_in * (anim_pct / 100.0)).max(3.0)
+                    (cw_in * (anim_pct / 100.0)).max(5.0)
                 };
                 if fw > 0.5 {
                     layer.push_rounded_rect(cx, wy + 17.0, fw, 4.5, 2.25, rgba_hex(dot_c, 0.95 * alpha), 0.0, [0.0; 4]);
@@ -804,7 +857,7 @@ fn render_shell_sidebar_body(
     // 目录行共用一个滚动偏移。
     let list_top = cy;
     let row_h = ROW_HEIGHT;
-    let list_avail = (dir_bottom - list_top - 14.0).max(0.0);
+    let list_avail = (dir_bottom - list_top - 18.0).max(0.0);
     let explorer = &ui.explorer;
     let max_loaded = if explorer.active { explorer.rows.len() }
         else { data.loaded_count.min(data.entries.len()) };
@@ -822,11 +875,16 @@ fn render_shell_sidebar_body(
     let frac_px = -(scroll_vis - scroll_vis.floor()) * row_h;
 
     if list_avail > 4.0 && max_loaded > 0 {
+        let clip_h = if frac_px.abs() < 0.01 {
+            (vis_rows as f32 * row_h).min(list_avail)
+        } else {
+            list_avail
+        };
         let list_clip = [
             (sb_x + 1.0).max(0.0) as u32,
             list_top.max(0.0) as u32,
             (sb_w - 2.0).max(1.0) as u32,
-            list_avail.ceil().max(1.0) as u32,
+            clip_h.ceil().max(1.0) as u32,
         ];
         let list_layer = draw.add_layer(Some(list_clip));
         let end_idx = (start_idx + vis_rows + 2).min(max_loaded);
@@ -949,9 +1007,9 @@ fn render_shell_sidebar_body(
             "当前盘",
             sb_x + pad_x,
             label_y,
-            10.5,
-            TEXT_MUTED,
-            1.0,
+            11.0,
+            TEXT_SECONDARY,
+            0.9,
             false,
             false,
             None,
@@ -973,29 +1031,29 @@ fn render_shell_sidebar_body(
             None,
         );
 
-        let bar_y = label_y + 17.0;
+        let bar_y = label_y + 18.0;
         footer_layer.push_rounded_rect(
             sb_x + pad_x,
             bar_y,
             inner_w,
-            2.5,
-            1.25,
+            4.5,
+            2.25,
             rgba_hex(BG_L2, 1.0),
-            0.0,
-            [0.0; 4],
+            0.5,
+            rgba_hex(BORDER_SUBTLE, 0.8),
         );
         let fill_w = if anim_pct <= 0.2 {
             0.0
         } else {
-            (inner_w * (anim_pct / 100.0)).max(3.0)
+            (inner_w * (anim_pct / 100.0)).max(5.0)
         };
         if fill_w > 0.5 {
             footer_layer.push_rounded_rect(
                 sb_x + pad_x,
                 bar_y,
                 fill_w,
-                2.5,
-                1.25,
+                4.5,
+                2.25,
                 rgba_hex(disk_level_color(disk.used_percent), 0.95),
                 0.0,
                 [0.0; 4],

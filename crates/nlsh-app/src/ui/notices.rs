@@ -1,5 +1,5 @@
 //! 通知只保存面板身份、事件与时间，不保存终端内容。
-use super::cockpit::{friendly_agent_name, point_in_rect, HitRegion, HitTarget, UiState};
+use super::cockpit::{friendly_agent_name, point_in_rect, text_y_centered, HitRegion, HitTarget, UiState};
 use crate::render::{theme::*, DrawList, GlyphAtlas};
 use nlsh_core::{AgentActivity as State, AgentKind, PaneId, QuotaInfo};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -245,18 +245,20 @@ pub fn render(
         let x = ui.width - w - 14.;
         let y = TOP_BAR_H + 10.;
         let layer = draw.add_layer(None);
-        layer.push_shadow(x, y, w, 66., 9., 12., rgba_hex(0, 0.4));
-        layer.push_rounded_rect(
+        layer.push_drop_shadow(x, y, w, 66., 10., 18., 8., rgba_hex(0, 0.52));
+        layer.push_gradient_rect(
             x,
             y,
             w,
             66.,
-            9.,
+            10.,
+            rgba_hex(BG_L3, 0.99),
             rgba_hex(BG_L2, 0.99),
             1.,
-            rgba_hex(BORDER_STRONG, 1.),
+            rgba_hex(BORDER_STRONG, 0.95),
+            0.08,
         );
-        layer.push_rect(x + 12., y + 14., 3., 38., rgba_hex(n.kind.color(), 1.));
+        layer.push_rounded_rect(x + 12., y + 14., 3., 38., 1.5, rgba_hex(n.kind.color(), 1.), 0., [0.; 4]);
         layer.push_text(
             atlas,
             &n.title(),
@@ -294,17 +296,19 @@ pub fn render(
     let x = ((ui.width - w) * 0.5).floor();
     let y = ((ui.height - h) * 0.4 + ui.menu_motion.rise).floor();
     let layer = draw.add_layer(None);
-    layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.46));
-    layer.push_shadow(x, y, w, h, 12., 16., rgba_hex(0, 0.48));
-    layer.push_rounded_rect(
+    layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.48));
+    layer.push_drop_shadow(x, y, w, h, 12., 28., 12., rgba_hex(0, 0.58));
+    layer.push_gradient_rect(
         x,
         y,
         w,
         h,
         12.,
         rgba_hex(BG_L2, 1.),
+        rgba_hex(BG_L1_FOCUSED, 1.),
         1.,
-        rgba_hex(BORDER_STRONG, 1.),
+        rgba_hex(BORDER_STRONG, 0.95),
+        0.08,
     );
     hits.push(HitRegion {
         rect: [x, y, w, h],
@@ -315,7 +319,7 @@ pub fn render(
         atlas,
         &title,
         x + 18.,
-        y + 15.,
+        y + 13.,
         14.,
         TEXT_PRIMARY,
         1.,
@@ -323,18 +327,38 @@ pub fn render(
         true,
         None,
     );
+    let mute_lbl = if c.muted { "免打扰已开" } else { "免打扰已关" };
+    let mw = atlas.measure_text_width(mute_lbl, 11., false) + 16.;
+    let mute_r = [x + w - mw - 14., y + 10., mw, 24.];
+    let mute_hov = point_in_rect(ui.hover_pos, mute_r);
+    layer.push_rounded_rect(
+        mute_r[0],
+        mute_r[1],
+        mute_r[2],
+        mute_r[3],
+        6.,
+        if c.muted {
+            rgba_hex(STATUS_ORANGE, if mute_hov { 0.24 } else { 0.14 })
+        } else {
+            rgba_hex(if mute_hov { BG_HOVER } else { BG_L3 }, 0.85)
+        },
+        0.75,
+        if c.muted {
+            rgba_hex(STATUS_ORANGE, 0.45)
+        } else {
+            rgba_hex(BORDER_SUBTLE, 0.95)
+        },
+    );
     layer.push_text(
         atlas,
-        if c.muted {
-            "免打扰已开"
-        } else {
-            "免打扰已关"
-        },
-        x + w - 84.,
-        y + 17.,
+        mute_lbl,
+        mute_r[0] + 8.,
+        text_y_centered(mute_r[1], mute_r[3], 11.),
         11.,
         if c.muted {
             STATUS_ORANGE
+        } else if mute_hov {
+            TEXT_PRIMARY
         } else {
             TEXT_SECONDARY
         },
@@ -344,9 +368,10 @@ pub fn render(
         None,
     );
     hits.push(HitRegion {
-        rect: [x + w - 98., y + 6., 90., 33.],
+        rect: mute_r,
         target: HitTarget::NoticeMute,
     });
+    layer.push_rect(x + 14., y + 41., w - 28., 1., rgba_hex(BORDER_SUBTLE, 0.75));
     let start = c
         .selected
         .saturating_sub(visible / 2)
@@ -369,20 +394,22 @@ pub fn render(
         let top = y + 46. + 49. * (i - start) as f32;
         let r = [x + 9., top, w - 18., 47.];
         if i == c.selected || point_in_rect(ui.hover_pos, r) {
-            layer.push_rounded_rect(
+            let row_y = top + if i == c.selected { ui.menu_motion.offset(i, i - start, visible, 49.) } else { 0. };
+            layer.push_gradient_rect(
                 r[0],
-                top + if i==c.selected {ui.menu_motion.offset(i,i-start,visible,49.)} else {0.},
+                row_y,
                 r[2],
                 47.,
-                6.,
-                if i == c.selected {
-                    rgba_hex(ACCENT_PRIMARY, 0.15)
-                } else {
-                    rgba_hex(BG_HOVER, 1.)
-                },
-                0.,
-                [0.; 4],
+                7.,
+                if i == c.selected { rgba_hex(ACCENT_PRIMARY, 0.2) } else { rgba_hex(BG_HOVER, 0.72) },
+                if i == c.selected { rgba_hex(ACCENT_PRIMARY, 0.11) } else { rgba_hex(BG_HOVER, 0.55) },
+                if i == c.selected { 1. } else { 0. },
+                if i == c.selected { rgba_hex(ACCENT_PRIMARY, 0.35) } else { [0.; 4] },
+                if i == c.selected { 0.05 } else { 0. },
             );
+            if i == c.selected {
+                layer.push_rounded_rect(r[0] + 1., row_y + 9., 2.5, 29., 1.25, rgba_hex(ACCENT_PRIMARY, 0.95), 0., [0.; 4]);
+            }
         }
         if n.unread {
             layer.push_rounded_rect(

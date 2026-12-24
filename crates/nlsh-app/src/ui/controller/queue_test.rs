@@ -172,7 +172,7 @@ fn rapid_dock_submissions() {
     submit(&mut app, "切到左边");
 
     for (i, title) in [(1, "检查日志"), (2, "修复登录超时"), (3, "分析登录日志")] {
-        app.registry.get_mut(PaneId(i)).unwrap().l2_title = Some(title.into());
+        app.registry.get_mut(PaneId(i)).unwrap().session_title = Some(title.into());
     }
     for (text, expected) in [
         ("把标题是修复登录超时的面板最大化", 2),
@@ -189,7 +189,7 @@ fn rapid_dock_submissions() {
         assert_eq!(app.layout.focused, PaneId(expected));
     }
     submit(&mut app, "恢复");
-    app.registry.get_mut(PaneId(3)).unwrap().l2_title = Some("检查日志".into());
+    app.registry.get_mut(PaneId(3)).unwrap().session_title = Some("检查日志".into());
     submit(&mut app, "放大「检查日志」");
     assert!(!app.ui.inferring);
     assert_eq!(app.layout.zoomed, None);
@@ -400,13 +400,12 @@ fn projects_with_live_terminals() {
     app.picker_key(&key("r"),false,false);
     app.editor_key(&key("手动标题"),false,false);
     app.editor_key(&Key::Named(NamedKey::Enter),false,false);
-    let at=app.registry.get(id).unwrap().last_output_ms;
-    assert!(!app.registry.accept_summary(id,at,"迟到的标题"));
+    app.registry.get_mut(id).unwrap().set_terminal_title("Agent 原生标题");
     assert_eq!(app.registry.get(id).unwrap().display_title(),"手动标题");
     app.edit_pane(id);
     app.editor_key(&Key::Named(NamedKey::Backspace),false,false);
     app.editor_key(&Key::Named(NamedKey::Enter),false,false);
-    assert!(app.registry.accept_summary(id,at,"自动标题"));
+    assert_eq!(app.registry.get(id).unwrap().display_title(),"Agent 原生标题");
     assert!(app.fork_pane(desk).is_err());
     app.registry.get_mut(id).unwrap().agent=AgentKind::Shell;
     let new=app.fork_pane(id).unwrap();

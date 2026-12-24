@@ -1,5 +1,6 @@
 [package]
 name = "nlsh-app"
+default-run = "nlsh-gui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -15,6 +16,8 @@ nlsh-policy = { workspace = true }
 nlsh-telemetry = { workspace = true }
 nlsh-brain = { workspace = true }
 anyhow = { workspace = true }
+sha2 = "0.10"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 clap = { workspace = true }
 tokio = { workspace = true }
 sqlx = { workspace = true }
@@ -38,3 +41,8 @@ jsonc-parser = { version = "0.26", features = ["serde"] }
 
 png = "0.18"
 zip = { version = "9.2", default-features = false, features = ["deflate-flate2"] }
+
+[[bin]]
+name = "nlsh-host"
+path = "src/host_main.rs"
+test = false

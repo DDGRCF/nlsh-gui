@@ -75,7 +75,7 @@ fn hash_str(s: &str) -> u64 {
 pub struct LocalDualEngine {
     // 声明顺序保证 fg_ctx / bg_ctx 先于 model 析构，model 先于 backend 析构
     fg_ctx: LlamaContext<'static>,
-    bg_ctx: LlamaContext<'static>,
+    bg_ctx: Option<LlamaContext<'static>>,
     model: Arc<LlamaModel>,
     #[allow(dead_code)]
     backend: LlamaBackend,
@@ -92,6 +92,15 @@ pub struct LocalDualEngine {
 
 impl LocalDualEngine {
     pub fn load(cfg: &AppConfig) -> Result<Self> {
+        Self::initialize(cfg, true)
+    }
+
+    /// GUI 只运行面板指令。独立的离线评估工具仍可显式使用双上下文。
+    pub fn load_panels(cfg: &AppConfig) -> Result<Self> {
+        Self::initialize(cfg, false)
+    }
+
+    fn initialize(cfg: &AppConfig, summaries: bool) -> Result<Self> {
         let model_path = cfg
             .model_path
             .as_ref()
@@ -111,23 +120,25 @@ impl LocalDualEngine {
             .with_n_threads_batch(cfg.n_threads)
             .with_type_k(KvCacheType::Q8_0)
             .with_type_v(KvCacheType::Q8_0);
-        let bg_params = LlamaContextParams::default()
-            .with_n_ctx(NonZeroU32::new(cfg.bg_n_ctx))
-            .with_n_batch(512)
-            .with_n_threads((cfg.n_threads / 2).max(2))
-            .with_n_threads_batch((cfg.n_threads / 2).max(2))
-            .with_type_k(KvCacheType::Q8_0)
-            .with_type_v(KvCacheType::Q8_0);
-
         // SAFETY: model 存于 Arc 中不移动，且 fg_ctx/bg_ctx 字段在 model 之前声明故优先 drop
         let model_ref: &'static LlamaModel =
             unsafe { std::mem::transmute::<&LlamaModel, &'static LlamaModel>(model.as_ref()) };
         let fg_ctx = model_ref
             .new_context(&backend, fg_params)
             .context("创建前台 LlamaContext 失败")?;
-        let bg_ctx = model_ref
-            .new_context(&backend, bg_params)
-            .context("创建后台摘要 LlamaContext 失败")?;
+        let bg_ctx = if summaries {
+            let bg_params = LlamaContextParams::default()
+                .with_n_ctx(NonZeroU32::new(cfg.bg_n_ctx))
+                .with_n_batch(512)
+                .with_n_threads((cfg.n_threads / 2).max(2))
+                .with_n_threads_batch((cfg.n_threads / 2).max(2))
+                .with_type_k(KvCacheType::Q8_0)
+                .with_type_v(KvCacheType::Q8_0);
+            Some(model_ref.new_context(&backend, bg_params)
+                .context("创建后台摘要 LlamaContext 失败")?)
+        } else {
+            None
+        };
 
         let mut engine = Self {
             fg_ctx,
@@ -146,11 +157,11 @@ impl LocalDualEngine {
         };
         let _ = LlamaSampler::grammar(&engine.model, panel_grammar(), "root")
             .context("校验 config/semantic.gbnf 失败")?;
-        engine.prefill_both_systems()?;
+        engine.prefill_systems()?;
         Ok(engine)
     }
 
-    fn prefill_both_systems(&mut self) -> Result<()> {
+    fn prefill_systems(&mut self) -> Result<()> {
         let sys = if self.compat_v8 {
             V8_SYSTEM_PROMPT.to_string()
         } else {
@@ -160,16 +171,17 @@ impl LocalDualEngine {
         self.fg_sys_len = Self::prefill_ctx(&self.model, &mut self.fg_ctx, self.n_ctx, &fg_prefix)?;
         self.fg_env_len = self.fg_sys_len;
 
-        let bg_prefix = format!(
-            "<|im_start|>system\n{SUMMARIZE_SYSTEM_PROMPT}<|im_end|>\n<|im_start|>user\n"
-        );
-        self.bg_sys_len =
-            Self::prefill_ctx(&self.model, &mut self.bg_ctx, self.bg_n_ctx, &bg_prefix)?;
+        if let Some(bg) = self.bg_ctx.as_mut() {
+            let prefix = format!(
+                "<|im_start|>system\n{SUMMARIZE_SYSTEM_PROMPT}<|im_end|>\n<|im_start|>user\n"
+            );
+            self.bg_sys_len = Self::prefill_ctx(&self.model, bg, self.bg_n_ctx, &prefix)?;
+        }
         tracing::info!(
             fg_sys_len = self.fg_sys_len,
             bg_sys_len = self.bg_sys_len,
             compat_v8 = self.compat_v8,
-            "双上下文 KV 前缀预填充完成"
+            "KV 前缀预填充完成"
         );
         Ok(())
     }
@@ -347,6 +359,7 @@ impl InferenceBackend for LocalDualEngine {
         if fg_pending.load(Ordering::Acquire) {
             return Ok(SummaryOutcome::Preempted);
         }
+        let bg = self.bg_ctx.as_mut().context("未启用摘要推理")?;
         if self.compat_v8 {
             let low = prompt.to_ascii_lowercase();
             let title = if low.contains("error") || prompt.contains("失败") || low.contains("panic") {
@@ -358,8 +371,7 @@ impl InferenceBackend for LocalDualEngine {
             };
             return Ok(SummaryOutcome::Ready(title.into()));
         }
-        self.bg_ctx
-            .kv_cache_seq_rm(0, Some(self.bg_sys_len as u32), None)
+        bg.kv_cache_seq_rm(0, Some(self.bg_sys_len as u32), None)
             .map_err(|e| anyhow::anyhow!("清理后台 KV 失败: {e:?}"))?;
 
         let vocab = self.model.vocab();
@@ -378,7 +390,7 @@ impl InferenceBackend for LocalDualEngine {
         for (i, tok) in tokens.iter().enumerate() {
             batch.add(*tok, self.bg_sys_len + i as i32, &[0], i as i32 == last_idx)?;
         }
-        self.bg_ctx.decode(&mut batch).context("解码摘要提示失败")?;
+        bg.decode(&mut batch).context("解码摘要提示失败")?;
         let mut n_cur = self.bg_sys_len + tokens.len() as i32;
 
         let mut sampler = LlamaSampler::chain_simple([
@@ -391,7 +403,7 @@ impl InferenceBackend for LocalDualEngine {
             if fg_pending.load(Ordering::Acquire) {
                 return Ok(SummaryOutcome::Preempted);
             }
-            let token = sampler.sample(&self.bg_ctx, batch.n_tokens() - 1);
+            let token = sampler.sample(bg, batch.n_tokens() - 1);
             if self.model.vocab().is_eog(token) {
                 break;
             }
@@ -399,7 +411,7 @@ impl InferenceBackend for LocalDualEngine {
             batch.clear();
             batch.add(token, n_cur, &[0], true)?;
             n_cur += 1;
-            self.bg_ctx.decode(&mut batch).context("摘要解码失败")?;
+            bg.decode(&mut batch).context("摘要解码失败")?;
         }
         let title = String::from_utf8_lossy(&out)
             .trim()

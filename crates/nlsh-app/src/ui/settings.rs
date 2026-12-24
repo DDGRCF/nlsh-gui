@@ -16,7 +16,6 @@ pub struct Appearance {
     pub size: f32,
     pub motion: bool,
     pub collect_feedback: bool,
-    pub collect_title_feedback: bool,
     pub model_enabled: bool,
     pub model_path: Option<PathBuf>,
 }
@@ -28,7 +27,6 @@ impl Default for Appearance {
             size: 13.5,
             motion: true,
             collect_feedback: false,
-            collect_title_feedback: false,
             model_enabled: true,
             model_path: None,
         }
@@ -141,17 +139,19 @@ pub fn render(
         .round()
         .min(ui.height - h - 6.);
     let layer = draw.add_layer(None);
-    layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.38));
-    layer.push_shadow(x, y, w, h, 12., 18., rgba_hex(0, 0.5));
-    layer.push_rounded_rect(
+    layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.46));
+    layer.push_drop_shadow(x, y, w, h, 12., 28., 12., rgba_hex(0, 0.58));
+    layer.push_gradient_rect(
         x,
         y,
         w,
         h,
         12.,
         rgba_hex(BG_L2, 1.),
+        rgba_hex(BG_L1_FOCUSED, 1.),
         1.,
-        rgba_hex(BORDER_STRONG, 1.),
+        rgba_hex(BORDER_STRONG, 0.95),
+        0.08,
     );
     layer.push_text(
         atlas,
@@ -212,6 +212,7 @@ pub fn render(
     ];
     super::menu::footer(layer, atlas, ui, hits, [x, y + h, w]);
     let h = h - super::menu::FOOTER;
+    layer.push_rect(x + 14., y + 38., w - 28., 1., rgba_hex(BORDER_SUBTLE, 0.72));
     let preview = h >= 350.;
     let step = (h - 94. - if preview { 42. } else { 0. }) / values.len() as f32;
     for (i, title) in [
@@ -227,13 +228,26 @@ pub fn render(
     {
         let top = y + 42. + i as f32 * step;
         if e.row == i {
-            layer.push_rounded_rect(
+            let row_y = top + ui.menu_motion.offset(i, i, values.len(), step);
+            layer.push_gradient_rect(
                 x + 10.,
-                top + ui.menu_motion.offset(i, i, values.len(), step),
+                row_y,
                 w - 20.,
                 step - 2.,
-                6.,
-                rgba_hex(ACCENT_PRIMARY, 0.12),
+                7.,
+                rgba_hex(ACCENT_PRIMARY, 0.2),
+                rgba_hex(ACCENT_PRIMARY, 0.11),
+                1.,
+                rgba_hex(ACCENT_PRIMARY, 0.35),
+                0.05,
+            );
+            layer.push_rounded_rect(
+                x + 11.,
+                row_y + 7.,
+                2.5,
+                (step - 16.).max(8.),
+                1.25,
+                rgba_hex(ACCENT_PRIMARY, 0.95),
                 0.,
                 [0.; 4],
             );
@@ -294,17 +308,28 @@ pub fn render(
         }
     }
     if preview {
+        let py = y + h - 94.;
+        layer.push_rounded_rect(
+            x + 12.,
+            py + 4.,
+            w - 24.,
+            34.,
+            7.,
+            rgba_hex(BG_L0, 1.),
+            1.,
+            rgba_hex(BORDER_SUBTLE, 0.9),
+        );
         layer.push_text(
             atlas,
             "Aa  0O  1Il  ~ / 工作区",
-            x + 20.,
-            text_y_centered(y + h - 94., 42., e.draft.size),
+            x + 22.,
+            text_y_centered(py + 4., 34., e.draft.size),
             e.draft.size,
             TEXT_PRIMARY,
             1.,
             true,
             false,
-            Some(w - 40.),
+            Some(w - 44.),
         );
     }
     for (i, (left, label)) in [
@@ -316,36 +341,37 @@ pub fn render(
     .enumerate()
     {
         let rect = [left, y + h - 44., 70., 31.];
+        let hover = point_in_rect(ui.hover_pos, rect);
+        let primary = i == 2;
         layer.push_rounded_rect(
             left,
             rect[1],
             70.,
             31.,
             6.,
-            rgba_hex(
-                if i == 2 {
-                    ACCENT_PRIMARY
-                } else if point_in_rect(ui.hover_pos, rect) {
-                    BG_HOVER
-                } else {
-                    BG_L2
-                },
-                if i == 2 { 0.18 } else { 0.95 },
-            ),
-            0.,
-            [0.; 4],
+            if primary {
+                rgba_hex(ACCENT_PRIMARY, if hover { 0.3 } else { 0.2 })
+            } else {
+                rgba_hex(if hover { BG_HOVER } else { BG_L3 }, 0.92)
+            },
+            0.85,
+            if primary {
+                rgba_hex(ACCENT_PRIMARY, if hover { 0.72 } else { 0.48 })
+            } else {
+                rgba_hex(BORDER_SUBTLE, 0.95)
+            },
         );
-        let tw = atlas.measure_text_width(label, 12., false);
+        let tw = atlas.measure_text_width_bold(label, 12., false, primary);
         layer.push_text(
             atlas,
             label,
             left + (70. - tw) * 0.5,
             text_y_centered(rect[1], 31., 12.),
             12.,
-            TEXT_PRIMARY,
+            if primary || hover { TEXT_PRIMARY } else { TEXT_SECONDARY },
             1.,
             false,
-            false,
+            primary,
             None,
         );
         hits.push(HitRegion {
@@ -367,7 +393,6 @@ mod tests {
             size: 15.,
             motion: false,
             collect_feedback: true,
-            collect_title_feedback: true,
             model_enabled: false,
             model_path: Some("/tmp/test.gguf".into()),
         };

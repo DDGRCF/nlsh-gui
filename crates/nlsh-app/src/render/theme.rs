@@ -1,18 +1,18 @@
 use nlsh_core::{AgentActivity, AgentKind};
 
-pub const BG_L0: u32 = 0x0C0E14;
-pub const BG_PANE_UNFOCUSED: u32 = 0x10131A;
-pub const BG_L1: u32 = 0x12151D;
-pub const BG_L1_FOCUSED: u32 = 0x141822;
-pub const BG_L2: u32 = 0x181C26;
-pub const BG_L3: u32 = 0x1E2330;
-pub const BG_HOVER: u32 = 0x262C3C;
+pub const BG_L0: u32 = 0x0B0D12;
+pub const BG_PANE_UNFOCUSED: u32 = 0x0F1219;
+pub const BG_L1: u32 = 0x12161F;
+pub const BG_L1_FOCUSED: u32 = 0x151A25;
+pub const BG_L2: u32 = 0x1A202D;
+pub const BG_L3: u32 = 0x212838;
+pub const BG_HOVER: u32 = 0x2A3245;
 
-pub const TEXT_PRIMARY: u32 = 0xE5E9F0;
-pub const TEXT_SECONDARY: u32 = 0x9BA4B5;
-pub const TEXT_MUTED: u32 = 0x646E82;
-pub const BORDER_SUBTLE: u32 = 0x222736;
-pub const BORDER_STRONG: u32 = 0x333B50;
+pub const TEXT_PRIMARY: u32 = 0xEAEEF5;
+pub const TEXT_SECONDARY: u32 = 0xA8B2C5;
+pub const TEXT_MUTED: u32 = 0x7E89A0;
+pub const BORDER_SUBTLE: u32 = 0x242A3A;
+pub const BORDER_STRONG: u32 = 0x394258;
 pub const SELECTION_BG: u32 = 0x6B95F6;
 
 pub const ACCENT_PRIMARY: u32 = 0x6B95F6;
@@ -24,7 +24,7 @@ pub const STATUS_GREEN: u32 = 0x4ADE80;
 pub const STATUS_AMBER: u32 = 0xEAB308;
 pub const STATUS_ORANGE: u32 = 0xF59E0B;
 pub const STATUS_RED: u32 = 0xF87171;
-pub const STATUS_MUTED: u32 = 0x646E82;
+pub const STATUS_MUTED: u32 = 0x7E89A0;
 
 pub const TOP_BAR_H: f32 = 34.0;
 pub const PANE_HEADER_H: f32 = 32.0;

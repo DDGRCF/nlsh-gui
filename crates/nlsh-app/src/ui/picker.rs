@@ -153,17 +153,19 @@ pub(super) fn render(
     let x = ((ui.width - width) * 0.5).round();
     let y = ((ui.height - height) * 0.4 + ui.menu_motion.rise).round();
     let layer = draw.add_layer(None);
-    layer.push_rect(0.0, 0.0, ui.width, ui.height, rgba_hex(0x000000, 0.42));
-    layer.push_shadow(x, y, width, height, 12.0, 16.0, rgba_hex(0x000000, 0.5));
-    layer.push_rounded_rect(
+    layer.push_rect(0.0, 0.0, ui.width, ui.height, rgba_hex(0x000000, 0.48));
+    layer.push_drop_shadow(x, y, width, height, 12.0, 28.0, 12.0, rgba_hex(0x000000, 0.58));
+    layer.push_gradient_rect(
         x,
         y,
         width,
         height,
         12.0,
         rgba_hex(BG_L2, 1.0),
+        rgba_hex(BG_L1_FOCUSED, 1.0),
         1.0,
-        rgba_hex(BORDER_STRONG, 1.0),
+        rgba_hex(BORDER_STRONG, 0.95),
+        0.08,
     );
     let title = match picker.agent {
         Some(agent) => format!("选择 {} 面板", friendly_agent_name(agent)),
@@ -189,37 +191,54 @@ pub(super) fn render(
         true,
         Some(width - tw - 48.0),
     );
-    layer.push_text(
-        atlas,
-        &counter,
-        x + width - 18.0 - tw,
-        y + 15.0,
-        11.5,
-        TEXT_SECONDARY,
-        1.0,
-        false,
-        false,
-        None,
-    );
+    if !counter.is_empty() {
+        let cap_w = tw + 12.0;
+        let cap_x = x + width - 16.0 - cap_w;
+        layer.push_rounded_rect(
+            cap_x,
+            y + 12.0,
+            cap_w,
+            19.0,
+            5.0,
+            rgba_hex(BG_L3, 0.8),
+            0.75,
+            rgba_hex(BORDER_SUBTLE, 0.9),
+        );
+        layer.push_text(
+            atlas,
+            &counter,
+            cap_x + 6.0,
+            text_y_centered(y + 12.0, 19.0, 11.0),
+            11.0,
+            TEXT_SECONDARY,
+            1.0,
+            false,
+            false,
+            None,
+        );
+    }
+    layer.push_rect(x + 14.0, y + 39.0, width - 28.0, 1.0, rgba_hex(BORDER_SUBTLE, 0.72));
     for (i, rec) in rows.iter().skip(start).take(visible).enumerate() {
         let top = y + 44.0 + i as f32 * 40.0;
         let rect = [x + 8.0, top, width - 16.0, 38.0];
         let active = selected == Some(rec.id);
         if active || point_in_rect(ui.hover_pos, rect) {
-            layer.push_rounded_rect(
+            let row_y = top + if active { ui.menu_motion.offset(idx, i, visible, 40.) } else { 0. };
+            layer.push_gradient_rect(
                 rect[0],
-                top + if active {ui.menu_motion.offset(idx,i,visible,40.)} else {0.},
+                row_y,
                 rect[2],
                 rect[3],
                 7.0,
-                if active {
-                    rgba_hex(ACCENT_PRIMARY, 0.17)
-                } else {
-                    rgba_hex(BG_HOVER, 0.85)
-                },
-                0.0,
-                [0.0; 4],
+                if active { rgba_hex(ACCENT_PRIMARY, 0.2) } else { rgba_hex(BG_HOVER, 0.72) },
+                if active { rgba_hex(ACCENT_PRIMARY, 0.11) } else { rgba_hex(BG_HOVER, 0.55) },
+                if active { 1.0 } else { 0.0 },
+                if active { rgba_hex(ACCENT_PRIMARY, 0.35) } else { [0.0; 4] },
+                if active { 0.05 } else { 0.0 },
             );
+            if active {
+                layer.push_rounded_rect(rect[0] + 1.0, row_y + 8.0, 2.5, rect[3] - 16.0, 1.25, rgba_hex(ACCENT_PRIMARY, 0.95), 0.0, [0.0; 4]);
+            }
         }
         let bw = pane_badge(
             layer,
@@ -231,7 +250,26 @@ pub(super) fn render(
             1.0,
         );
         let tx = x + 28.0 + bw.max(25.0);
-        let name_x=tx+if super::cockpit::draw_agent_mark(layer,atlas,rec.agent,ui.ascii_icons,[tx,top+19.],14.,1.){22.}else{0.};
+        let name_x = if !ui.ascii_icons {
+            let ag_tint = focus_edge_color(rec.agent);
+            layer.push_rounded_rect(
+                tx,
+                top + 8.0,
+                22.0,
+                22.0,
+                5.5,
+                rgba_hex(ag_tint, if active { 0.19 } else { 0.1 }),
+                0.5,
+                rgba_hex(ag_tint, if active { 0.3 } else { 0.18 }),
+            );
+            if super::cockpit::draw_agent_mark(layer, atlas, rec.agent, false, [tx + 4.0, top + 19.0], 14., 1.) {
+                tx + 29.
+            } else {
+                tx + 29.
+            }
+        } else {
+            tx
+        };
         let label=friendly_agent_name(rec.agent);
         let tx=name_x+layer.push_text(atlas,label,name_x,text_y_centered(top,38.,12.),
             12.,TEXT_PRIMARY,1.,false,true,Some((width-174.).clamp(42.,100.)))+10.;

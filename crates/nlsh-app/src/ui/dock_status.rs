@@ -245,20 +245,25 @@ pub(super) fn tail(
         x += 5.;
         let rect = [x, cy - 10., width, 20.];
         let hover = point_in_rect(ui.hover_pos, rect);
-        let tint = if matches!(target, Hit::BannerCancel) {
-            TEXT_SECONDARY
-        } else {
-            color
-        };
+        let cancel = matches!(target, Hit::BannerCancel);
+        let tint = if cancel { TEXT_SECONDARY } else { color };
         layer.push_rounded_rect(
             x,
             cy - 10.,
             width,
             20.,
             5.,
-            rgba_hex(tint, if hover { 0.25 } else { 0.12 }),
-            0.,
-            [0.; 4],
+            if cancel {
+                rgba_hex(if hover { BG_HOVER } else { BG_L3 }, 0.85)
+            } else {
+                rgba_hex(tint, if hover { 0.28 } else { 0.16 })
+            },
+            0.75,
+            if cancel {
+                rgba_hex(BORDER_SUBTLE, 0.95)
+            } else {
+                rgba_hex(tint, if hover { 0.65 } else { 0.4 })
+            },
         );
         layer.push_text(
             atlas,

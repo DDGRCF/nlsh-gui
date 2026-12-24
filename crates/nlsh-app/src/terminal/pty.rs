@@ -9,6 +9,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 
+pub(crate) static GUI_DRIVER_FILTER: AtomicBool = AtomicBool::new(false);
+
 #[derive(Debug)]
 pub struct PtyMsg {
     // An in-place launch can reuse a pane while the previous reader drains.
@@ -72,6 +74,10 @@ impl PanePty {
             .context("创建 PTY 失败")?;
 
         let mut cmd = CommandBuilder::new(argv.first().map(String::as_str).unwrap_or(shell));
+        // GUI 的低功耗驱动选择不能改变面板内应用的显卡选择。
+        if GUI_DRIVER_FILTER.load(Ordering::Relaxed) {
+            cmd.env_remove("VK_LOADER_DRIVERS_SELECT");
+        }
         cmd.env_remove(nlsh_telemetry::history::ENV);
         if !sources.is_empty() {
             let refs = serde_json::to_string(&sources)?;

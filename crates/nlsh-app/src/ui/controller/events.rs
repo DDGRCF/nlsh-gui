@@ -18,7 +18,7 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
             }
         }
         if self.window.is_some() { self.refresh_sidebar_if_needed(false); }
-        // 静止窗口也需要触发空闲摘要、遥测与过期提示。
+        // 静止窗口也需要触发遥测与过期提示。
         if self.last_probe.elapsed() >= Duration::from_millis(500) && self.drain_pty_and_events() {
             if let Some(w) = &self.window {
                 w.request_redraw();

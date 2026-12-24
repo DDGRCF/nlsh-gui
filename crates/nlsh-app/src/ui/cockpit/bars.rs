@@ -12,8 +12,19 @@ pub(super) fn render_top_bar(
     hits: &mut Vec<HitRegion>,
 ) {
     let layer = draw.add_layer(None);
-    layer.push_rect(0.0, 0.0, w, TOP_BAR_H, rgba_hex(BG_L0, 1.0));
-    layer.push_rect(0.0, TOP_BAR_H - 1.0, w, 1.0, rgba_hex(BORDER_SUBTLE, 0.55));
+    layer.push_gradient_rect(
+        0.0,
+        0.0,
+        w,
+        TOP_BAR_H,
+        0.0,
+        rgba_hex(BG_PANE_UNFOCUSED, 1.0),
+        rgba_hex(BG_L0, 1.0),
+        0.0,
+        [0.0; 4],
+        0.0,
+    );
+    layer.push_rect(0.0, TOP_BAR_H - 1.0, w, 1.0, rgba_hex(BORDER_SUBTLE, 0.7));
 
     let mut rx = crate::ui::chrome::draw(layer, atlas, ui, w);
     if ui.model_loading && w > 560. {
@@ -388,7 +399,7 @@ pub(super) fn render_top_bar(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_pane_header_actions(
     layer: &mut DrawLayer,
-    atlas: &mut GlyphAtlas,
+    _atlas: &mut GlyphAtlas,
     pane_id: PaneId,
     cur_y: f32,
     mut right_edge: f32,
@@ -400,7 +411,7 @@ pub(super) fn render_pane_header_actions(
     let btn_sz = 20.0;
     let btn_y = cur_y + (PANE_HEADER_H - btn_sz) * 0.5;
 
-    // 1. 关闭按钮 ×（默认完全透明无边框，悬停柔红）
+    // 1. 关闭按钮 ×（矢量绘制，与旁边控制图标线宽一致）
     {
         right_edge -= btn_sz;
         let r = [right_edge, btn_y, btn_sz, btn_sz];
@@ -417,17 +428,15 @@ pub(super) fn render_pane_header_actions(
                 [0.0; 4],
             );
         }
-        layer.push_text(
-            atlas,
-            "×",
-            r[0] + 6.0,
-            btn_y + 2.5,
-            13.0,
-            if hov { STATUS_RED } else { TEXT_MUTED },
-            if hov { 1.0 } else { 0.72 },
-            false,
-            true,
-            None,
+        layer.push_cross(
+            r[0] + btn_sz * 0.5,
+            r[1] + btn_sz * 0.5,
+            3.8,
+            1.2,
+            rgba_hex(
+                if hov { STATUS_RED } else { TEXT_MUTED },
+                if hov { 1.0 } else { 0.88 },
+            ),
         );
         hits.push(HitRegion {
             rect: r,
@@ -442,7 +451,7 @@ pub(super) fn render_pane_header_actions(
         let r = [right_edge, btn_y, btn_sz, btn_sz];
         let hov = point_in_rect(hover_pos, r);
         let col = if hov { ACCENT_SPAWN } else { TEXT_MUTED };
-        let alpha = if hov { 0.95 } else { 0.72 };
+        let alpha = if hov { 0.98 } else { 0.86 };
         if hov {
             layer.push_rounded_rect(
                 r[0],
@@ -485,7 +494,7 @@ pub(super) fn render_pane_header_actions(
         } else {
             TEXT_MUTED
         };
-        let alpha = if hov || is_zoomed { 0.95 } else { 0.72 };
+        let alpha = if hov || is_zoomed { 0.98 } else { 0.86 };
         if hov || is_zoomed {
             layer.push_rounded_rect(
                 r[0],
@@ -557,7 +566,7 @@ pub(super) fn render_pane_header_actions(
             1.5,
             rgba_hex(BG_L2, 1.),
             1.,
-            rgba_hex(color, if hover || floating { 1. } else { 0.72 }),
+            rgba_hex(color, if hover || floating { 1. } else { 0.86 }),
         );
     }
     hits.push(HitRegion {

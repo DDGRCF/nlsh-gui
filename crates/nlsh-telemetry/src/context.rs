@@ -11,6 +11,7 @@ pub const TRANSCRIPT_TAIL_BYTES: u64 = 256 * 1024;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TranscriptSnapshot {
+    pub title: Option<String>,
     pub provider: String,
     pub model: String,
     pub thinking: String,
@@ -58,6 +59,13 @@ impl FileTailCache {
             AgentKind::Agy => parse_agy_transcript(&text),
             AgentKind::Pi => parse_pi_transcript(&text),
             AgentKind::External(_) | AgentKind::OpenCode | AgentKind::Shell => TranscriptSnapshot::default(),
+        };
+        snap.title = match crate::titles::transcript_title(agent, &text) {
+            Some(name) => nlsh_core::native_title(&name),
+            None if fp.size > TRANSCRIPT_TAIL_BYTES => self.entries.get(path)
+                .filter(|(old, _)| old.size < fp.size)
+                .and_then(|(_, cached)| cached.title.clone()),
+            None => None,
         };
         snap.activity = crate::activity::transcript_activity(agent, &text);
         if self.entries.len() > 64 {
@@ -333,6 +341,7 @@ pub fn parse_agy_transcript(text: &str) -> TranscriptSnapshot {
         model,
         thinking,
         usage: usage_out,
+        title: None,
         activity: None,
     }
 }
@@ -451,6 +460,7 @@ pub fn read_opencode_context(db_path: &Path, session_id: &str) -> TranscriptSnap
                 provider,
                 model: model.clone(),
                 thinking: String::new(),
+                title: None,
                 activity: None,
                 usage: Some(ContextUsage {
                     used_tokens: total,

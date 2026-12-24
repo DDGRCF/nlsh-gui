@@ -1,13 +1,15 @@
+mod peer;
 mod remote;
 mod render;
 mod session;
+mod startup;
 mod terminal;
 mod ui;
 
 use anyhow::Result;
 use clap::Parser;
 use nlsh_brain::{
-    build_env_prefix, BrainHandle, SummaryOutcome,
+    build_env_prefix, BrainHandle,
 };
 use nlsh_core::{
     AgentActivity, AgentKind, AppConfig, ContextUsage, Dir, EnvSnapshot, FocusTarget, InputMode,
@@ -229,7 +231,11 @@ fn run_smoke_test(cfg: AppConfig, cwd: PathBuf) -> Result<()> {
     };
     let env_prefix = build_env_prefix(&reg.format_panes_prompt(PaneId(1), &rects), &env);
 
-    let brain = BrainHandle::from_config(&cfg)?;
+    let brain = if cfg.model_path.is_some() && cfg.inference_port.is_none() {
+        BrainHandle::spawn(Box::new(nlsh_brain::LocalDualEngine::load_panels(&cfg)?), false)
+    } else {
+        BrainHandle::from_config(&cfg)?
+    };
     if let Some(path) = &cfg.model_path {
         println!("  本地模型路径：{}", path.display());
     }
@@ -237,16 +243,6 @@ fn run_smoke_test(cfg: AppConfig, cwd: PathBuf) -> Result<()> {
         let intent = brain.infer_once(env_prefix, env, vec![], "最大化当前面板".into(), None).await?;
         println!("  前台面板推理 {intent:?}");
         assert!(matches!(intent, ModelIntent::Ui {op: UiOp::Zoom,..}), "预期放大面板，实际 {intent:?}");
-        let (pid, sum) = brain
-            .summarize_pane(
-                PaneId(1),
-                AgentKind::Shell,
-                "nlsh-gui",
-                &["Compiling nlsh-app v0.1.0".into(), "Finished release".into()],
-            )
-            .await?;
-        println!("  后台 L2 摘要 ({pid}): {sum:?}");
-        assert!(matches!(sum, SummaryOutcome::Ready(ref s) if !s.is_empty()));
         Ok::<(), anyhow::Error>(())
     })?;
     brain.shutdown();
@@ -338,6 +334,7 @@ fn main() -> Result<()> {
         ..Default::default()
     })?;
 
+    if !cli.smoke_test && cli.render_preview.is_none() { startup::configure(); }
     let log_dir = cfg
         .audit_log_path
         .parent()
@@ -346,7 +343,9 @@ fn main() -> Result<()> {
     let _ = std::fs::create_dir_all(&log_dir);
     let _log_guard = {
         let appender = tracing_appender::rolling::never(&log_dir, "nlsh-gui.log");
-        let (nb, guard) = tracing_appender::non_blocking(appender);
+        let (nb, guard) = tracing_appender::non_blocking::NonBlockingBuilder::default()
+            .buffered_lines_limit(2048)
+            .finish(appender);
         let _ = tracing_subscriber::fmt()
             .with_writer(nb)
             .with_ansi(false)
@@ -395,7 +394,7 @@ fn run_render_preview(out_dir: &Path, ascii_icons: bool) -> Result<()> {
     let mut r1 = PaneRecord::new(PaneId(1), repo_root_str.clone());
     r1.agent = AgentKind::Shell;
     r1.activity = AgentActivity::Idle;
-    r1.l2_title = Some("构建并跑通全量单测".into());
+    r1.session_title = Some("构建并跑通全量单测".into());
     r1.last_active_ms = now_ms.saturating_sub(15_000);
     registry.insert(r1);
 
@@ -403,7 +402,7 @@ fn run_render_preview(out_dir: &Path, ascii_icons: bool) -> Result<()> {
     r2.agent = AgentKind::Claude;
     r2.model_name = "sonnet-4".into();
     r2.activity = AgentActivity::Thinking;
-    r2.l2_title = Some("排查登录鉴权报错".into());
+    r2.session_title = Some("排查登录鉴权报错".into());
     r2.context = ContextUsage {
         used_tokens: 84_200,
         max_tokens: 200_000,
@@ -421,7 +420,7 @@ fn run_render_preview(out_dir: &Path, ascii_icons: bool) -> Result<()> {
     r3.agent = AgentKind::Codex;
     r3.model_name = "gpt-5.4".into();
     r3.activity = AgentActivity::Idle;
-    r3.l2_title = Some("补全布局树单测".into());
+    r3.session_title = Some("补全布局树单测".into());
     r3.context = ContextUsage {
         used_tokens: 136_000,
         max_tokens: 200_000,
@@ -439,7 +438,7 @@ fn run_render_preview(out_dir: &Path, ascii_icons: bool) -> Result<()> {
     r4.agent = AgentKind::Pi;
     r4.model_name = "gemini-2.5".into();
     r4.activity = AgentActivity::Idle;
-    r4.l2_title = Some("脚本性能优化".into());
+    r4.session_title = Some("脚本性能优化".into());
     r4.context = ContextUsage {
         used_tokens: 38_000,
         max_tokens: 200_000,

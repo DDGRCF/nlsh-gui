@@ -13,3 +13,10 @@ pub use types::{
     FocusTarget, InputMode, NormalizedRect, PaneId, QuotaInfo, QuotaWindow, Region, SpawnLayout,
     SpawnMode, Step, UiOp,
 };
+
+/// Agent 的会话名和终端 OSC 标题都来自外部，只使用有界的单行文本。
+pub fn native_title(raw: &str) -> Option<String> {
+    let text: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).take(256).collect();
+    let title = text.trim();
+    (!title.is_empty()).then(|| title.to_owned())
+}

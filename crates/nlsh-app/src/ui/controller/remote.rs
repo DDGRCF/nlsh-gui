@@ -56,7 +56,7 @@ impl CockpitApp {
         p.begin_sessions(host.clone());
         let id = p.id;
         rt.spawn(async move {
-            let result = tokio::time::timeout(Duration::from_secs(12), list(&host))
+            let result = tokio::time::timeout(crate::remote::TIMEOUT, list(&host))
                 .await
                 .unwrap_or_else(|_| Err(anyhow::anyhow!("查询超时")));
             let _ = tx.send(AsyncResult::Sessions(id, result));
@@ -173,7 +173,9 @@ impl CockpitApp {
         let x = 16. + r.grid.cursor_col as f32 * atlas.mono_cell_w;
         let y = TOP_BAR_H + 16. + r.grid.cursor_row as f32 * atlas.mono_line_h;
         if r.ready && r.grid.cursor_visible && r.grid.display_offset == 0 {
-            let [cx, cy, width, height] = r.grid.cursor_rect(x, y, atlas.mono_cell_w, atlas.mono_line_h);
+            let [cx, cy, width, height] =
+                r.grid
+                    .cursor_rect(x, y, atlas.mono_cell_w, atlas.mono_line_h);
             l.push_rect(cx, cy, width, height, rgba_hex(color, 1.));
             if let Some((text, _)) = &self.ui.ime_preedit {
                 l.push_text(
@@ -228,27 +230,33 @@ impl CockpitApp {
 }
 
 async fn list(host: &str) -> Result<Vec<String>> {
-    use tokio::io::AsyncReadExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let cmd = crate::remote::ssh(host, "main", "list")?;
     let mut child = tokio::process::Command::from(cmd)
         .kill_on_drop(true)
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
+    let mut stdout = child.stdout.take().unwrap();
+    let mut code = [0; 8];
+    stdout
+        .read_exact(&mut code)
+        .await
+        .map_err(|_| anyhow::anyhow!("检查 SSH 登录和远端目录权限"))?;
+    if matches!(&code, b"NLSHGET1" | b"NLSHGZIP") {
+        let data = tokio::task::spawn_blocking(move || crate::remote::upload(&code == b"NLSHGZIP")).await??;
+        child.stdin.take().unwrap().write_all(&data).await?;
+        stdout
+            .read_exact(&mut code)
+            .await
+            .map_err(|_| anyhow::anyhow!("上传远程宿主失败"))?;
+    }
+    anyhow::ensure!(&code == b"NLSHOK01", crate::remote::handshake_error(&code));
     let mut data = Vec::new();
-    child
-        .stdout
-        .take()
-        .unwrap()
-        .take(65537)
-        .read_to_end(&mut data)
-        .await?;
+    stdout.take(65537).read_to_end(&mut data).await?;
     anyhow::ensure!(data.len() <= 65536, "会话列表过大");
-    anyhow::ensure!(
-        child.wait().await?.success(),
-        "读取失败 · 检查 SSH 配置和远端安装"
-    );
+    anyhow::ensure!(child.wait().await?.success(), "读取远程会话失败");
     let mut names: Vec<_> = std::str::from_utf8(&data)?
         .lines()
         .filter(|n| crate::remote::valid_name(n))

@@ -33,6 +33,7 @@ check_image() {
             /tmp/test/bin/nlsh-gui --version
             /tmp/test/bin/nlsh-gui --no-model --smoke-test
             /tmp/test/bin/nlsh-gui --remote-service list
+            /tmp/test/opt/nlsh-gui/current/bin/nlsh-host --remote-service list --session main
         ' bash "$distro" "$version"
 }
 check_image ubuntu 22.04 "${UBUNTU22_IMAGE:-ubuntu:22.04}"

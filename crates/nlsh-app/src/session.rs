@@ -1,10 +1,10 @@
 //! Linux 抽象 Unix 套接字随宿主进程退出自动回收，不在磁盘存放终端内容。
+use crate::peer::check_peer;
 use crate::ui::controller::UserEvent;
 use anyhow::{bail, ensure, Context, Result};
 use std::{
     io::{self, Read, Write},
     os::{
-        fd::AsRawFd,
         linux::net::SocketAddrExt,
         unix::{
             net::{SocketAddr, UnixListener, UnixStream},
@@ -70,29 +70,6 @@ fn address(name: &str) -> Result<SocketAddr> {
     );
     let tag = format!("{}{name}", prefix());
     Ok(SocketAddr::from_abstract_name(tag.as_bytes())?)
-}
-pub(crate) fn check_peer(stream: &UnixStream) -> Result<()> {
-    let mut cred = libc::ucred {
-        pid: 0,
-        uid: 0,
-        gid: 0,
-    };
-    let mut len = std::mem::size_of_val(&cred) as libc::socklen_t;
-    // SAFETY: cred 的地址、大小及已连接的套接字在本次系统调用期间有效。
-    let rc = unsafe {
-        libc::getsockopt(
-            stream.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            (&mut cred as *mut libc::ucred).cast(),
-            &mut len,
-        )
-    };
-    ensure!(
-        rc == 0 && cred.uid == unsafe { libc::geteuid() },
-        "会话所属用户不匹配"
-    );
-    Ok(())
 }
 fn request(addr: &SocketAddr, action: Action) -> Result<Option<String>> {
     let mut stream = match UnixStream::connect_addr(addr) {

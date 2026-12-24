@@ -54,10 +54,8 @@ impl CockpitApp {
                             OscEvent::CmdStart => {
                                 rec.command_epoch += 1;
                                 rec.command_running = true;
-                                if rec.last_exit_code.take().is_some_and(|c| c != 0) {
-                                    rec.l2_title = None;
-                                    rec.has_error = false;
-                                }
+                                rec.last_exit_code = None;
+                                rec.session_title = None;
                                 rec.activity = AgentActivity::Running;
                             }
                             // Bash also runs PROMPT_COMMAND after empty input.
@@ -77,21 +75,13 @@ impl CockpitApp {
                                     AgentActivity::Idle
                                 };
                                 rec.last_exit_code = code;
-                                rec.cmd_count_since_summary += 1;
-                                rec.has_error = code.is_some_and(|c| c != 0);
-                                if let Some(c) = code.filter(|c| *c != 0) {
-                                    rec.l2_title = Some(format!("退出码 {c}"));
-                                } else if rec.l2_title.as_deref().is_some_and(|s| s.starts_with("退出码 ")) {
-                                    rec.l2_title = None;
-                                }
+                                rec.session_title = code.filter(|c| *c != 0).map(|c| format!("退出码 {c}"));
                                 if msg.pane_id == self.layout.focused {
                                     focused_cmd_finished = true;
                                 }
                             }
                             OscEvent::Title(t) => {
-                                if !t.trim().is_empty() {
-                                    rec.l1_title = t;
-                                }
+                                rec.set_terminal_title(&t);
                             }
                             OscEvent::PromptStart => {
                                 if rec.command_running {
@@ -299,19 +289,6 @@ impl CockpitApp {
                     self.feedback_finish();
                     self.advance_dock_queue();
                 }
-                AsyncResult::L2Summary { output_at, res, sample } => {
-                    self.ui.bg_summarizing = false;
-                    if let Ok((pid, SummaryOutcome::Ready(title))) = res {
-                        if self.registry.accept_summary(pid, output_at, &title) {
-                            if self.appearance.collect_title_feedback {
-                                if let Some((agent, tail)) = sample {
-                                    self.feedback.title(self.session_name.clone().unwrap_or_default(), pid, agent, &tail, title);
-                                }
-                            }
-                            tracing::info!(pane = %pid, "已更新面板摘要");
-                        }
-                    }
-                }
             }
         }
 
@@ -331,7 +308,7 @@ impl CockpitApp {
                 for (pid, pt) in &latest.panes {
                     if let Some(rec) = self.registry.get_mut(*pid) {
                         // 不允许上条命令的慢快照覆盖新的开始或结束事件。
-                        if rec.command_epoch != pt.command_epoch || matches!(rec.activity, AgentActivity::Exited(_)) {
+                        if rec.pid != pt.pid || rec.command_epoch != pt.command_epoch || matches!(rec.activity, AgentActivity::Exited(_)) {
                             continue;
                         }
                         if rec.agent != pt.agent {
@@ -341,6 +318,9 @@ impl CockpitApp {
                         }
                         if let Some(kind) = self.ui.notices.observe(*pid, pt.agent, pt.activity, now) {
                             notifications.push((*pid, pt.agent, kind));
+                        }
+                        if !rec.last_exit_code.is_some_and(|c| c != 0) {
+                            rec.session_title = pt.title.clone();
                         }
                         rec.agent = pt.agent;
                         rec.activity = pt.activity;
@@ -414,36 +394,6 @@ impl CockpitApp {
         if self.quit_armed.is_some_and(|t| t.elapsed() >= Duration::from_secs(3)) {
             self.quit_armed = None;
             dirty = true;
-        }
-
-        if self.last_summary_check.elapsed() >= Duration::from_secs(2) {
-            self.last_summary_check = Instant::now();
-            if self.model_enabled() && !self.ui.bg_summarizing && !self.ui.inferring {
-                if let Some(cand_id) = self.registry.next_summary_candidate(now, 2000) {
-                    if let (Some(rec), Some(rt)) =
-                        (self.registry.get(cand_id), self.panes.get(&cand_id))
-                    {
-                        let tail = rt.vt.tail_plain_text(15);
-                        if !tail.is_empty() {
-                            self.ui.bg_summarizing = true;
-                            let brain = self.brain.clone();
-                            let tx = self.async_tx.clone();
-                            let proxy = self.proxy.clone();
-                            let ag = rec.agent;
-                            let output_at = rec.last_output_ms;
-                            let collect = self.appearance.collect_title_feedback;
-                            let cwd = rec.cwd.clone();
-                            if let Some(rt_h) = &self.rt {
-                                rt_h.spawn(async move {
-                                    let res = brain.summarize_pane(cand_id, ag, &cwd, &tail).await;
-                                    let _ = tx.send(AsyncResult::L2Summary { output_at, res, sample: collect.then_some((ag, tail)) });
-                                    let _ = proxy.send_event(UserEvent::Wake);
-                                });
-                            }
-                        }
-                    }
-                }
-            }
         }
 
         let expired = match &self.ui.inline_banner {

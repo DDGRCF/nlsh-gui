@@ -22,6 +22,8 @@ pub struct SessionClient {
     wake: Arc<dyn Fn() + Send + Sync>,
 }
 pub enum Update {
+    Uploading,
+    Failed(&'static str),
     Snapshot(Uuid, u16, u16, Vec<u8>),
     Bytes(Vec<u8>),
 }
@@ -116,21 +118,44 @@ impl SessionClient {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
-        let stdout = child.stdout.take().unwrap();
+        let mut stdout = child.stdout.take().unwrap();
         let mut stdin = child.stdin.take().unwrap();
         let (bytes, recv) = mpsc::sync_channel(32);
         let (send, input) = mpsc::sync_channel::<Vec<u8>>(64);
         let wake = self.wake.clone();
         thread::spawn(move || {
-            let _ = stream(stdout, bytes, wake.clone());
-            wake();
-        });
-        thread::spawn(move || {
-            for data in input {
-                if stdin.write_all(&data).is_err() {
-                    break;
+            let mut prepare = || {
+                let mut code = [0; 8];
+                stdout
+                    .read_exact(&mut code)
+                    .map_err(|_| "SSH 失败 · 检查登录和远端目录权限")?;
+                if matches!(&code, b"NLSHGET1" | b"NLSHGZIP") {
+                    bytes.send(Update::Uploading).map_err(|_| "已取消")?;
+                    wake();
+                    let data = upload(&code == b"NLSHGZIP").map_err(|_| "本地缺少 nlsh-host，请重新构建或安装")?;
+                    stdin
+                        .write_all(&data)
+                        .and_then(|_| stdout.read_exact(&mut code))
+                        .map_err(|_| "上传失败 · 检查网络、空间和权限")?;
                 }
+                if &code != b"NLSHOK01" {
+                    return Err(handshake_error(&code));
+                }
+                Ok(())
+            };
+            if let Err(reason) = prepare() {
+                let _ = bytes.send(Update::Failed(reason));
+            } else {
+                thread::spawn(move || {
+                    for data in input {
+                        if stdin.write_all(&data).is_err() {
+                            break;
+                        }
+                    }
+                });
+                let _ = stream(stdout, bytes, wake.clone());
             }
+            wake();
         });
         self.link = Some(Link {
             send,
@@ -170,7 +195,7 @@ impl SessionClient {
             self.status = if self.instance.is_some() {
                 "会话已断开"
             } else {
-                "连接失败 · 检查 SSH 和远端安装"
+                "无法接入 · 检查会话是否存在或已被占用"
             };
         }
     }
@@ -185,11 +210,19 @@ impl SessionClient {
         let mut dirty = false;
         for _ in 0..32 {
             let Some(link) = &self.link else { break };
-            if !self.ready && link.start.elapsed() > Duration::from_secs(18) {
+            if !self.ready && link.start.elapsed() > TIMEOUT {
                 self.disconnected();
                 return true;
             }
             match link.recv.try_recv() {
+                Ok(Update::Uploading) => self.status = "首次连接 · 正在上传远程宿主",
+                Ok(Update::Failed(reason)) => {
+                    self.disconnected();
+                    if self.retry.is_none() {
+                        self.status = reason;
+                    }
+                    return true;
+                }
                 Ok(Update::Snapshot(id, c, r, bytes)) => {
                     if self.instance.is_some_and(|old| old != id) {
                         self.status = "会话已更换 · 请重新选择主机";

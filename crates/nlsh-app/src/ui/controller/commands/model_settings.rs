@@ -38,7 +38,7 @@ impl CockpitApp {
                     old.shutdown();
                 }
                 cfg.model_path.as_ref()?;
-                let engine = nlsh_brain::LocalDualEngine::load(&cfg);
+                let engine = nlsh_brain::LocalDualEngine::load_panels(&cfg);
                 let _ = tx.send(AsyncResult::ModelLoaded(generation, engine.is_ok()));
                 wake();
                 match engine {

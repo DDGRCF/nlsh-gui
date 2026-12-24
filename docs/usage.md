@@ -19,7 +19,7 @@
 ./target/release/nlsh-gui --inference-port 1238
 ```
 
-也可设置 `NLSH_GUI_INFERENCE_PORT` 或配置文件顶层的 `inference_port`。未指定端口时沿用进程内推理。服务模式仅向本机回环地址发送上下文（面板、路径、文件名、输入和摘要所需的终端输出），请确保端口由可信服务占用。前台请求超时 5 秒，摘要超时 1 秒。请求失败会提示错误，普通 Shell 仍可使用。模型返回动作经过校验，关闭面板需要确认。
+也可设置 `NLSH_GUI_INFERENCE_PORT` 或配置文件顶层的 `inference_port`。未指定端口时沿用进程内推理。服务模式仅向本机回环地址发送上下文（面板、路径、文件名和输入），请确保端口由可信服务占用。面板操作请求超时 5 秒。请求失败会提示错误，普通 Shell 仍可使用。模型返回动作经过校验，关闭面板需要确认。
 
 ## 指令栏和连续操作
 
@@ -55,18 +55,25 @@
 
 ## 远程终端（实验性）
 
-两台 Linux 机器都需要安装包含此功能的版本。远端使用 `~/.local/bin/nlsh-gui` 启动无图形宿主，无需显示器、图形登录或模型。先用系统 SSH 核对远端指纹，并确保密钥或 ssh-agent 可以免交互登录。客户端使用严格主机密钥校验，不会自动接受新指纹。
+远端无需预装 nlsh-gui。先用系统 SSH 核对远端指纹，并确保密钥或 ssh-agent 可以免交互登录。客户端使用严格主机密钥校验，不会自动接受新指纹。
+
+首次连接或按 Tab 查询时，客户端优先复用同版本的独立宿主或可用的 `~/.local/bin/nlsh-gui`。否则会通过同一 SSH 连接上传随客户端提供的 `nlsh-host`，远端有 gzip 时自动压缩传输，解压后校验 SHA-256 并试运行，最后保存到远端 `~/.local/share/nlsh-gui/remote/nlsh-host-<版本>`。只上传宿主程序，不传模型、配置或 SSH 私钥。无需 sudo。自动部署要求远端是同架构 Linux，用户目录可写、可执行，有 sh、GNU coreutils 及兼容的 glibc 和 libgcc。源码用户请执行 `make build`，保持两个可执行文件在同一目录。
+
+有当前用户独占的 `/run/user/<UID>` 时，同一 GUI 进程对同一 SSH 地址的连接可复用认证通道。最后一个连接关闭后保留 60 秒，便于查询、切换和接回。不同别名、用户和端口分开处理。修改登录配置或密钥后，等通道到期再验证新配置。
 
 1. 在本地按 `Alt+O` 或点顶栏「本地」，从 `~/.ssh/config` 的普通 Host 别名中选择。列表根据当前会话最近 64 次成功连接的主机排序，每隔 12 次权重减半。自动重连和失败不计入。手动输入的地址仍优先，未配置的地址不会自动加入列表。可直接输入 `user@host:2222/work`，端口和会话名均可省略。会话名默认为 `main`，以英文字母或数字开头，最长 48 字节，允许字母、数字、点、下划线和连字符。
-2. 按 Enter 打开或新建。按 Tab 查询所选主机的后台会话，选择后按 Enter 只接回已有会话。每个会话同时允许一个前端。若连接失败，请先检查远程程序路径、SSH 登录和已有连接。
+2. 按 Enter 打开或新建。按 Tab 查询所选主机的后台会话，选择后按 Enter 只接回已有会话。每个会话同时允许一个前端。若连接失败，请检查 SSH 登录、用户目录权限、运行库和已有连接。
 3. 顶栏显示主机和会话。按 `Alt+O` 返回本地，关闭窗口也会断开前端。远端进程继续运行，直到退出 Shell、显式结束该会话或系统回收进程。重启主机后无法接回。
 4. 检测到连接中断后保留最后画面、暂停输入，依次等待约 1、2、4 秒重试。可按 Enter 手动重试，或 `Alt+O` 返回本地。重连须通过会话实例校验，同名新会话无法接收上一会话的按键。
 
-本阶段每个远程会话提供一个独立的 Shell，可直接在其中运行 Agent。重连同步当前可见屏幕，不传输全部滚动历史。远程视图不调用本地工程、文件树、Git、运行中心、模型或面板操作接口。要查看或结束指定后台会话，在**远端**另一个 Shell 执行以下命令。第二条会结束该会话的终端，请先核对名称。
+本阶段每个远程会话提供一个独立的 Shell，可直接在其中运行 Agent。重连同步当前可见屏幕，不传输全部滚动历史。远程视图不调用本地工程、文件树、Git、运行中心、模型或面板操作接口。要查看或结束指定后台会话，在**远端**另一个 Shell 执行以下命令。最后一条会结束该会话的终端，请先核对名称。
 
 ```bash
-~/.local/bin/nlsh-gui --remote-service list
-~/.local/bin/nlsh-gui --remote-service quit --session work
+# 选用与客户端版本对应的宿主。若复用了已有安装，可改用 ~/.local/bin/nlsh-gui。
+ls ~/.local/share/nlsh-gui/remote/
+host=~/.local/share/nlsh-gui/remote/nlsh-host-0.1.8
+"$host" --remote-service list --session main
+"$host" --remote-service quit --session work
 ```
 
 ## 后台会话（Linux）
@@ -101,6 +108,12 @@ nice -n 10 env CARGO_BUILD_JOBS=1 CMAKE_BUILD_PARALLEL_LEVEL=1 MAKEFLAGS=-j1 car
 - 用鼠标左键拖选终端文字，松开后写入 PRIMARY。将鼠标移到目标面板的终端正文，按中键即可聚焦该面板并粘贴。单击或空选区不会覆盖上次选中的文字。
 - 按 `Ctrl+Shift+C` 将选区复制到系统剪贴板 CLIPBOARD，按 `Ctrl+Shift+V` 粘贴到当前终端。拖选其他文字不会覆盖这份副本。
 - Wayland 优先使用 `wl-copy` 和 `wl-paste`。有 X11 显示时依次尝试 `xclip`、`xsel`。Wayland 下中键粘贴还需要桌面支持 PRIMARY 或可用的 XWayland。
+
+## GUI 内存测试
+
+在同一桌面、工程和窗口尺寸下，运行 `python3 -B tests/bench-memory.py /tmp/nlsh-before ./target/release/nlsh-gui`，第一个路径指向改动前的 Release 可执行文件。脚本用独立会话关闭模型，依次打开单面板和四面板，等待 5 秒，每隔 0.5 秒读取一次 Linux 宿主进程的 RSS，比较 5 次采样的中位数。统计包含界面、终端模拟、字体、驱动映射与后台线程，不包含独立 Shell 子进程或独立显存。
+
+在使用 Intel 主显示设备且有对应 Vulkan 驱动的机器上，GUI 默认只枚举 Intel 驱动，避免加载其他显卡和软件渲染器。已有显卡选择设置时保留原配置。需要使用所有驱动时可通过 `VK_LOADER_DRIVERS_SELECT='*' ./target/release/nlsh-gui --session gpu-test --no-model` 启动独立会话。
 
 ## 下次打开时的界面
 
@@ -223,7 +236,7 @@ GUI 从当前目录向上查找最近的 `.vscode/tasks.json`，到 Git 根目�
 
 按 `Alt+Z` 放大当前面板。标题栏按编号显示当前工程的分屏和堆叠成员，手动隐藏的面板仍可在 `Alt+P` 找回。状态点跟随任务变化，外圈表示有未读通知。点击标签可以保持放大并切换面板。右侧的序号表示当前位置和总数，点击序号打开面板列表。空间不足时点击 `+N` 从未显示的面板开始选择。再次按 `Alt+Z` 或点击顶栏的还原入口返回多面板布局。
 
-终端用 F2 改名，也可在面板列表按 R。输入会替换选中的原名。回车保存，Esc 取消。手动标题优先于 Shell、退出码和 AI 标题，停止该面板的自动总结。清空后回车可恢复。工程存档会一同保存手动标题。
+终端用 F2 改名，也可在面板列表按 R。输入会替换选中的原名。回车保存，Esc 取消。手动标题优先。清空后回车可恢复最新的 Agent 会话名、终端标题或命令退出码。工程存档会一同保存手动标题。
 
 用 Alt+Shift+F 或在面板列表按 F，在选中面板右侧创建分支。普通终端沿用工作目录，新建独立 Shell。Pi、Codex 和 Claude 需要本机 CLI 支持分叉，并能从前台进程确认会话文件。界面启动的 Pi 会加载随程序打包的临时扩展，仅为当前对话保持只读文件句柄。未保存的对话、无法识别会话的外部启动方式以及不支持的 Agent 会提示原因。分支与原会话共享工作目录，文件修改会互相影响。
 
@@ -351,7 +364,9 @@ nice -n 10 env CARGO_BUILD_JOBS=1 CMAKE_BUILD_PARALLEL_LEVEL=1 MAKEFLAGS=-j1 XDG
 
 ## 面板标题和动画测试
 
-Shell 发出 OSC 133 命令结束标记后，面板累计完成两条命令、最近命令未返回非零退出码且空闲至少两秒时，后台检查最近 15 行非空输出。编译、测试和 Git 等输出统一交给模型总结，应用仅检查标题格式。标题无效时显示终端原始标题。输出已变化或面板已关闭时丢弃旧摘要。
+面板直接使用 Agent 自己的会话名。Codex 按会话 ID 读取本地线程名或标题，Claude 和 Pi 从已绑定会话的近期记录读取自定义标题或会话名。OpenCode 仅在工作目录内能唯一匹配时使用已保存的标题。没有可用名称时，显示终端程序发出的 OSC 0 或 OSC 2 标题，未提供时沿用默认名称。空闲 Shell 仍显示当前目录。
+
+标题更新无需开启模型。GUI 不再为生成标题读取终端尾部或请求推理，也不再写入标题反馈。旧配置中的 `collect_title_feedback` 不再生效，已保存的数据不会自动删除。
 
 在仓库根目录中用下列命令单独测试四面板切换、拖动和缩放。预热 30 帧后统计 300 帧的 CPU 布局和绘制列表生成时间，单位为微秒。测试预先准备终端网格，未包含 PTY、GPU 提交和显示器呈现。
 
@@ -366,5 +381,3 @@ cargo test --release -p nlsh-app pane_motion_benchmark -- --ignored --nocapture
 `panel_feedback` 每行对应一条进入自然语言路由并处理完毕的指令。按 id 增量读取，submitted_ms 是开始处理的 Unix 毫秒时间，session 标识宿主，input 为指令原文。before_json 和 after_json 包含当前工程、面板编号、标题、助手、状态、焦点和布局。route 区分 local、project 和 qwen。prediction_json 仅在模型返回已解析意图时有值，plan_json 是可用的动作计划。status 记录 applied、rejected、failed、stale、ignored、cancelled、clarify、unavailable 等结果。routed 表示已分流，pending_confirmation 表示等待用户后续操作。执行成功不能用作意图正确的标签。
 
 仅存本机，文件创建权限 0600。指令、工程名及标题可能含敏感信息，交给外部模型前请脱敏。面板反馈不采集终端输出。不会自动上传或训练。普通终端按键、被识别为 Shell 的输入和分流前取消的排队项不在表内。队列上限 2048 条，后台每批最多 64 条，磁盘故障或满队列时会告警并丢弃受影响的记录。
-
-标题反馈单独控制，默认关闭。在 `$XDG_CONFIG_HOME/nlsh-gui/appearance.toml`（默认配置目录为 `~/.config`）中设置 `collect_title_feedback = true` 后重新启动宿主。开启会在同一数据库保存已采纳标题及其终端片段，可能包含敏感信息。

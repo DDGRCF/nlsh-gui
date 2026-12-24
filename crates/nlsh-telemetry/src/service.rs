@@ -25,6 +25,8 @@ pub struct PaneProbeInput {
 
 #[derive(Debug, Clone, Default)]
 pub struct PaneTelemetry {
+    pub pid: Option<u32>,
+    pub title: Option<String>,
     pub agent: AgentKind,
     pub session_id: String,
     pub provider: String,
@@ -97,6 +99,13 @@ impl TelemetryService {
                                     .unwrap_or_default(),
                                 AgentKind::External(_) | AgentKind::Shell => Default::default(),
                             };
+                            let title = match agent {
+                                AgentKind::Codex => crate::titles::codex(&home_c, &binding.session_id),
+                                AgentKind::OpenCode => binding.opencode_db_path.as_deref().and_then(|db| {
+                                    crate::titles::opencode(db, &binding.session_id, binding.live_cwd.as_deref().unwrap_or(&p.cwd))
+                                }),
+                                _ => snap.title,
+                            };
                             if any_model.is_empty() && !snap.model.is_empty() {
                                 any_model = snap.model.clone();
                             }
@@ -110,6 +119,8 @@ impl TelemetryService {
                             out_panes.insert(
                                 p.id,
                                 PaneTelemetry {
+                                    pid: p.pid,
+                                    title,
                                     agent,
                                     session_id: binding.session_id,
                                     provider: snap.provider,

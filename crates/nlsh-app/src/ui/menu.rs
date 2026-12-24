@@ -364,19 +364,29 @@ pub(super) fn footer_with(
     let end = right - help.map_or(0., |(_, w)| w + 16.);
     let mut left = x + inset;
     for &(key, action) in common {
-        let kw = atlas.measure_text_width(key, 11., false);
+        let kw = atlas.measure_text_width(key, 10.5, false) + 10.;
         let aw = atlas.measure_text_width(action, 11., false);
         if left + kw + 5. + aw > end {
             break;
         }
+        layer.push_rounded_rect(
+            left,
+            mid - 8.5,
+            kw,
+            17.,
+            4.,
+            rgba_hex(BG_L3, 0.72),
+            0.75,
+            rgba_hex(BORDER_SUBTLE, 0.9),
+        );
         layer.push_text(
             atlas,
             key,
-            left,
-            y,
-            11.,
-            TEXT_SECONDARY,
-            1.,
+            left + 5.,
+            super::cockpit::text_y_centered(mid - 8.5, 17., 10.5),
+            10.5,
+            TEXT_PRIMARY,
+            0.9,
             false,
             false,
             None,
@@ -388,12 +398,12 @@ pub(super) fn footer_with(
             y,
             11.,
             TEXT_SECONDARY,
-            0.78,
+            0.88,
             false,
             false,
             None,
         );
-        left += kw + 5. + aw + 16.;
+        left += kw + 5. + aw + 14.;
     }
     if let Some((label, w)) = help {
         let rect = [left - 7., mid - 13., w + 14., 26.];
@@ -449,16 +459,18 @@ pub(super) fn render(
     let h = rows.len() as f32 * gap + 52.;
     let left = (anchor[0] + (anchor[2] - w) * 0.5).clamp(8., (ui.width - w - 8.).max(8.));
     let top = (anchor[1] - h - 4.).clamp(6., (ui.height - h - 6.).max(6.));
-    layer.push_shadow(left, top, w, h, 10., 14., rgba_hex(0, 0.5));
-    layer.push_rounded_rect(
+    layer.push_drop_shadow(left, top, w, h, 11., 24., 10., rgba_hex(0, 0.56));
+    layer.push_gradient_rect(
         left,
         top,
         w,
         h,
-        10.,
-        rgba_hex(BG_L2, 1.),
+        11.,
+        rgba_hex(BG_L3, 0.99),
+        rgba_hex(BG_L2, 0.99),
         1.,
-        rgba_hex(BORDER_STRONG, 1.),
+        rgba_hex(BORDER_STRONG, 0.95),
+        0.08,
     );
     for (i, &(key, action)) in rows.iter().enumerate() {
         let y = top + 14. + gap * i as f32;
@@ -470,8 +482,8 @@ pub(super) fn render(
                     rect[1],
                     rect[2],
                     rect[3],
-                    5.,
-                    rgba_hex(BG_HOVER, 1.),
+                    6.,
+                    rgba_hex(BG_HOVER, 0.85),
                     0.,
                     [0.; 4],
                 );
@@ -481,15 +493,26 @@ pub(super) fn render(
                 target: HitTarget::ProjectEdit(key),
             });
         }
+        let kw = atlas.measure_text_width(key, 10.5, true) + 10.;
+        layer.push_rounded_rect(
+            left + 14.,
+            y - 1.5,
+            kw,
+            18.,
+            4.,
+            rgba_hex(BG_L2, 0.95),
+            0.75,
+            rgba_hex(BORDER_SUBTLE, 0.95),
+        );
         layer.push_text(
             atlas,
             key,
-            left + 16.,
-            y,
-            12.,
+            left + 19.,
+            super::cockpit::text_y_centered(y - 1.5, 18., 10.5),
+            10.5,
             ACCENT_PRIMARY,
             1.,
-            false,
+            true,
             false,
             None,
         );
@@ -506,11 +529,15 @@ pub(super) fn render(
             Some(w - 114.),
         );
     }
+    let esc_w = atlas.measure_text_width("Esc", 10.5, false) + 10.;
+    let fy = top + h - 29.;
+    layer.push_rounded_rect(left + 14., fy, esc_w, 17., 4., rgba_hex(BG_L2, 0.95), 0.75, rgba_hex(BORDER_SUBTLE, 0.95));
+    layer.push_text(atlas, "Esc", left + 19., super::cockpit::text_y_centered(fy, 17., 10.5), 10.5, TEXT_PRIMARY, 0.92, false, false, None);
     layer.push_text(
         atlas,
-        "Esc  返回",
-        left + 16.,
-        top + h - 28.,
+        "返回",
+        left + 14. + esc_w + 6.,
+        super::cockpit::text_y_centered(fy, 17., 11.),
         11.,
         TEXT_SECONDARY,
         1.,

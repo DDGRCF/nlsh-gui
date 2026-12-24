@@ -21,11 +21,9 @@ pub struct PaneRecord {
     pub context: ContextUsage,
     pub l1_title: String,
     pub manual_title: Option<String>,
-    pub l2_title: Option<String>,
+    pub session_title: Option<String>,
     pub last_active_ms: u64,
     pub last_output_ms: u64,
-    pub cmd_count_since_summary: u32,
-    pub has_error: bool,
     pub is_alt_screen: bool,
     pub pid: Option<u32>,
     pub command_running: bool,
@@ -47,11 +45,9 @@ impl PaneRecord {
             context: ContextUsage::default(),
             l1_title: "新终端会话".into(),
             manual_title: None,
-            l2_title: None,
+            session_title: None,
             last_active_ms: now,
             last_output_ms: now,
-            cmd_count_since_summary: 0,
-            has_error: false,
             is_alt_screen: false,
             pid: None,
             command_running: false,
@@ -60,8 +56,14 @@ impl PaneRecord {
         }
     }
 
+    pub fn set_terminal_title(&mut self, title: &str) {
+        self.l1_title = nlsh_core::native_title(title).unwrap_or_else(|| {
+            format!("{} 会话", self.agent.display_name())
+        });
+    }
+
     pub fn display_title(&self) -> &str {
-        self.manual_title.as_deref().or(self.l2_title.as_deref()).unwrap_or(&self.l1_title)
+        self.manual_title.as_deref().or(self.session_title.as_deref()).unwrap_or(&self.l1_title)
     }
 
     pub fn is_busy_interactive(&self) -> bool {
@@ -161,30 +163,6 @@ impl PaneRegistry {
         out
     }
 
-    /// 异步摘要只写回原面板，期间有新输出时保留下一次摘要资格。
-    pub fn accept_summary(&mut self, id: PaneId, output_at: u64, title: &str) -> bool {
-        let Some(rec) = self.get_mut(id) else { return false };
-        if rec.manual_title.is_some() || rec.last_output_ms != output_at || rec.last_exit_code.is_some_and(|c| c != 0) {
-            return false;
-        }
-        rec.l2_title = (!title.trim().is_empty()).then(|| title.trim().to_owned());
-        rec.cmd_count_since_summary = 0;
-        rec.has_error = false;
-        true
-    }
-
-    /// 选出一个满足空闲 L2 语义标题总结条件的面板
-    pub fn next_summary_candidate(&self, now_ms: u64, idle_threshold_ms: u64) -> Option<PaneId> {
-        self.panes
-            .values()
-            .filter(|p| {
-                p.manual_title.is_none() && !p.last_exit_code.is_some_and(|c| c != 0)
-                    && (p.cmd_count_since_summary >= 2 || p.has_error)
-                    && now_ms.saturating_sub(p.last_output_ms) >= idle_threshold_ms
-            })
-            .max_by_key(|p| (p.has_error, p.last_output_ms))
-            .map(|p| p.id)
-    }
 }
 
 #[cfg(test)]
@@ -192,39 +170,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn summary_is_bound_to_original_pane_and_output() {
-        let mut reg = PaneRegistry::new();
-        for id in [PaneId(1), PaneId(2)] {
-            let mut pane = PaneRecord::new(id, ".".into());
-            pane.last_output_ms = 10;
-            pane.cmd_count_since_summary = 2;
-            reg.insert(pane);
-        }
-        let id = PaneId(1);
-        reg.get_mut(id).unwrap().last_output_ms = 20;
-        assert!(!reg.accept_summary(id, 10, "旧标题"));
-        assert_eq!(reg.get(id).unwrap().cmd_count_since_summary, 2);
-        assert!(reg.accept_summary(id, 20, "编译通过"));
-        assert_eq!(reg.get(id).unwrap().display_title(), "编译通过");
-        assert_eq!(reg.next_summary_candidate(3000, 2000), Some(PaneId(2)));
-        assert!(reg.get(PaneId(2)).unwrap().l2_title.is_none());
-        reg.remove(id);
-        assert!(!reg.accept_summary(id, 20, "已关闭"));
+    fn native_title_updates_behind_manual_override() {
+        let mut p = PaneRecord::new(PaneId(1), ".".into());
+        p.agent = AgentKind::Codex;
+        p.set_terminal_title("  编译\n检查  ");
+        assert_eq!(p.display_title(), "编译 检查");
+        p.manual_title = Some("手工".into());
+        p.session_title = Some("会话改名".into());
+        assert_eq!(p.display_title(), "手工");
+        p.manual_title = None;
+        assert_eq!(p.display_title(), "会话改名");
+        p.session_title = None;
+        assert_eq!(p.display_title(), "编译 检查");
     }
 
     #[test]
-    fn registry_formats_top8_prompt_and_summary_candidate() {
+    fn registry_formats_top8_prompt() {
         let mut reg = PaneRegistry::new();
         let mut p1 = PaneRecord::new(PaneId(1), "/tmp/a".into());
-        p1.l2_title = Some("编译工作区".into());
+        p1.session_title = Some("编译工作区".into());
         let mut p2 = PaneRecord::new(PaneId(2), "/tmp/b".into());
         p2.agent = AgentKind::Claude;
         p2.activity = AgentActivity::Thinking;
         p2.context.used_tokens = 84_000;
         p2.context.max_tokens = 200_000;
         p2.context.percent = Some(42);
-        p2.l2_title = Some("排查auth报错".into());
-        p2.has_error = true;
+        p2.session_title = Some("排查auth报错".into());
         p2.last_output_ms = 1_000;
 
         reg.insert(p1);
@@ -254,7 +225,5 @@ mod tests {
         assert!(prompt.contains("p1*(left,idle,shell,—): 编译工作区"));
         assert!(prompt.contains("p2(right,thinking,claude,42%): 排查auth报错"));
 
-        assert_eq!(reg.next_summary_candidate(3_500, 2_000), Some(PaneId(2)));
-        assert_eq!(reg.next_summary_candidate(2_000, 2_000), None);
     }
 }
