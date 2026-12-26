@@ -20,19 +20,19 @@ impl CockpitApp {
     pub(in crate::ui::controller) fn adjust_settings(&mut self, action: usize) {
         let Some(mut editor) = self.ui.settings.take() else { return };
         match action {
-            0..=13 => editor.step(action/2, if action%2 == 0 { -1 } else { 1 }),
-            14 => editor.draft = settings::Appearance::default(),
-            15 => {
+            0..=15 => editor.step(action/2, if action%2 == 0 { -1 } else { 1 }),
+            16 => editor.draft = settings::Appearance::default(),
+            17 => {
                 editor.before.apply(&mut self.atlas, &mut self.ui);
                 return;
             }
-            16 => match editor.draft.save(&settings::path()) {
+            18 => match editor.draft.save(&settings::path()) {
                 Ok(()) => {
                     let changed=editor.draft.model_enabled!=self.appearance.model_enabled || editor.draft.model_path!=self.appearance.model_path;
                     self.appearance = editor.draft;
                     if !self.model_override && (changed || self.model_failed) { self.switch_model(); }
                     if !self.appearance.collect_feedback { self.feedback.cancel(); }
-                    self.show_toast("设置已保存", 0x34D399);
+                    self.show_toast(crate::ui::i18n::t("已保存", "Saved"), 0x34D399);
                     return;
                 }
                 Err(err) => {
@@ -61,8 +61,8 @@ impl CockpitApp {
         }
         let action = editor.row * 2;
         match key {
-            Key::Named(NamedKey::Enter) if !repeat => self.adjust_settings(16),
-            Key::Named(NamedKey::Escape) => self.adjust_settings(15),
+            Key::Named(NamedKey::Enter) if !repeat => self.adjust_settings(18),
+            Key::Named(NamedKey::Escape) => self.adjust_settings(17),
             Key::Named(NamedKey::ArrowLeft) => self.adjust_settings(action),
             Key::Named(NamedKey::ArrowRight) => self.adjust_settings(action+1),
             Key::Named(NamedKey::ArrowDown | NamedKey::Tab) => editor.row = (editor.row + 1) % settings::ROW_COUNT,
@@ -81,12 +81,22 @@ impl CockpitApp {
     pub(in crate::ui::controller) fn scale_terminal_font(&mut self, delta: f32) {
         let next = (self.atlas.mono_font_size + delta).clamp(10.0, 24.0);
         self.atlas.set_font_size(next);
-        self.show_toast(&format!("终端字号: {:.1}px", self.atlas.mono_font_size), 0x58A6FF);
+        let msg = if crate::ui::i18n::is_en() {
+            format!("Font {:.1}px", self.atlas.mono_font_size)
+        } else {
+            format!("字号 {:.1}px", self.atlas.mono_font_size)
+        };
+        self.show_toast(&msg, 0x58A6FF);
     }
 
     pub(in crate::ui::controller) fn reset_terminal_font(&mut self) {
         self.atlas.set_font_size(self.appearance.size);
-        self.show_toast(&format!("终端字号已重置为 {:.1}px", self.appearance.size), 0x58A6FF);
+        let msg = if crate::ui::i18n::is_en() {
+            format!("Font reset ({:.1}px)", self.appearance.size)
+        } else {
+            format!("字号已重置 ({:.1}px)", self.appearance.size)
+        };
+        self.show_toast(&msg, 0x58A6FF);
     }
 
     pub(in crate::ui::controller) fn choose_pane(&mut self, id: PaneId) {
@@ -127,7 +137,7 @@ impl CockpitApp {
                 if let Some(id) = self.ui.notices.next() {
                     self.jump_notice(id);
                 } else if self.ui.inline_banner.is_none() {
-                    self.show_toast("没有未读通知", 0x9BA4B5);
+                    self.show_toast(crate::ui::i18n::t("无未读", "No unread"), 0x9BA4B5);
                 }
             } else {
                 self.ui.picker = None;

@@ -28,7 +28,7 @@ pub(super) fn render_top_bar(
 
     let mut rx = crate::ui::chrome::draw(layer, atlas, ui, w);
     if ui.model_loading && w > 560. {
-        let label = "AI 加载中";
+        let label = crate::ui::i18n::t("AI 加载", "AI…");
         rx -= atlas.measure_text_width(label, 11., false) + 10.;
         layer.push_text(
             atlas,
@@ -66,20 +66,31 @@ pub(super) fn render_top_bar(
             [0.0; 4],
         );
     }
-    let qw = atlas.measure_text_width_bold("?", 12.0, false, true);
+    let q_col = if ui.help_overlay_open {
+        ACCENT_PRIMARY
+    } else if help_hov {
+        TEXT_PRIMARY
+    } else {
+        TEXT_SECONDARY
+    };
+    layer.push_rounded_rect(
+        help_r[0] + 5.0,
+        TOP_BAR_H * 0.5 - 7.0,
+        14.0,
+        14.0,
+        7.0,
+        [0.0; 4],
+        1.2,
+        rgba_hex(q_col, if ui.help_overlay_open || help_hov { 0.95 } else { 0.82 }),
+    );
+    let qw = atlas.measure_text_width_bold("?", 9.5, false, true);
     layer.push_text(
         atlas,
         "?",
         help_r[0] + (help_r[2] - qw) * 0.5,
-        text_y_centered(btn_y, btn_h, 12.0),
-        12.0,
-        if ui.help_overlay_open {
-            ACCENT_SPAWN
-        } else if help_hov {
-            TEXT_PRIMARY
-        } else {
-            TEXT_MUTED
-        },
+        text_y_centered(btn_y, btn_h, 9.5) - 0.5,
+        9.5,
+        q_col,
         1.0,
         false,
         true,
@@ -186,7 +197,8 @@ pub(super) fn render_top_bar(
     // 左侧：侧栏、工程与运行入口。平铺时不重复列出面板。
     let sb_btn = [10.0, btn_y, 24.0, btn_h];
     let sb_hov = point_in_rect(ui.hover_pos, sb_btn);
-    if sb_hov || ui.sidebar_expanded {
+    let sb_open = ui.sidebar_is_open();
+    if sb_hov || sb_open {
         layer.push_rounded_rect(
             sb_btn[0],
             sb_btn[1],
@@ -209,7 +221,7 @@ pub(super) fn render_top_bar(
         1.1,
         rgba_hex(ic_col, 0.9),
     );
-    if ui.sidebar_expanded {
+    if sb_open {
         layer.push_rect(
             sb_btn[0] + 7.0,
             sb_btn[1] + 8.0,
@@ -248,7 +260,7 @@ pub(super) fn render_top_bar(
         );
         layer.push_text(
             atlas,
-            "本地  ▾",
+            crate::ui::i18n::t("本地  ▾", "Local  ▾"),
             lx + 9.,
             text_y_centered(btn_y, btn_h, 11.5),
             11.5,
@@ -316,7 +328,7 @@ pub(super) fn render_top_bar(
     }
     let max_lx = rx - 42.;
     if let Some(id) = layout.zoomed {
-        let label = "还原布局";
+        let label = crate::ui::i18n::t("还原", "Unzoom");
         let width = atlas.measure_text_width(label, 11.5, false) + 16.;
         if lx + width <= max_lx {
             let rect = [lx, btn_y, width, btn_h];
@@ -365,7 +377,11 @@ pub(super) fn render_top_bar(
         return;
     }
     if let Some(&first) = layout.hidden.last() {
-        let label = format!("后台 {}", layout.hidden.len());
+        let label = if crate::ui::i18n::is_en() {
+            format!("Hidden {}", layout.hidden.len())
+        } else {
+            format!("后台 {}", layout.hidden.len())
+        };
         let width = atlas.measure_text_width(&label, 11.5, false) + 16.;
         if lx + width <= max_lx {
             let rect = [lx, btn_y, width, btn_h];

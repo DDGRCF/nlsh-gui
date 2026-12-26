@@ -16,6 +16,7 @@ pub use proc_bind::{
 };
 pub use quota::{
     parse_agy_usage_json, parse_claude_usage_json, parse_codex_rollout_rate_limits,
-    parse_omp_usage_json, parse_opencode_usage_json, QuotaCache,
+    map_pi_provider_quota, opencode_auth_path, parse_omp_usage_json, parse_opencode_usage_json,
+    QuotaCache,
 };
 pub use service::{PaneProbeInput, PaneTelemetry, TelemetryService, TelemetrySnapshot};

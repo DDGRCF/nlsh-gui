@@ -314,7 +314,13 @@ pub fn render(
         rect: [x, y, w, h],
         target: HitTarget::NoticeArea,
     });
-    let title=if c.count()==0 {"通知".into()} else {format!("通知    {} 未读",c.count())};
+    let title = if c.count() == 0 {
+        super::i18n::t("通知", "Notices").into()
+    } else if super::i18n::is_en() {
+        format!("Notices · {}", c.count())
+    } else {
+        format!("通知 · {}", c.count())
+    };
     layer.push_text(
         atlas,
         &title,
@@ -327,7 +333,11 @@ pub fn render(
         true,
         None,
     );
-    let mute_lbl = if c.muted { "免打扰已开" } else { "免打扰已关" };
+    let mute_lbl = if c.muted {
+        super::i18n::t("免打扰", "Muted")
+    } else {
+        super::i18n::t("提醒中", "Alerts")
+    };
     let mw = atlas.measure_text_width(mute_lbl, 11., false) + 16.;
     let mute_r = [x + w - mw - 14., y + 10., mw, 24.];
     let mute_hov = point_in_rect(ui.hover_pos, mute_r);
@@ -379,7 +389,7 @@ pub fn render(
     if c.items.is_empty() {
         layer.push_text(
             atlas,
-            "暂无通知",
+            super::i18n::t("暂无通知", "No notices"),
             x + 18.,
             y + 62.,
             12.,
@@ -449,9 +459,11 @@ pub fn render(
         );
         let mins = now.saturating_sub(n.time) / 60000;
         let ago = if mins == 0 {
-            "刚刚".into()
+            super::i18n::t("刚刚", "now").into()
         } else if mins < 60 {
-            format!("{mins} 分钟前")
+            if super::i18n::is_en() { format!("{mins}m ago") } else { format!("{mins} 分钟前") }
+        } else if super::i18n::is_en() {
+            format!("{}h ago", mins / 60)
         } else {
             format!("{} 小时前", mins / 60)
         };

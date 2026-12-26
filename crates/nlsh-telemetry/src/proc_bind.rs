@@ -105,7 +105,11 @@ pub fn detect_agent_for_pid(pid: u32) -> Option<AgentKind> {
         "node" | "nodejs" | "bun" | "deno" => {
             let script = std::str::from_utf8(argv.next()?).ok()?;
             match_agent_bin_name(script).or_else(|| {
-                if script.contains("/pi-coding-agent/") && script.ends_with("/cli.js") {
+                if (script.contains("/pi-coding-agent/")
+                    || script.contains("/@mariozechner/pi")
+                    || script.contains("/oh-my-pi/"))
+                    && script.ends_with(".js")
+                {
                     Some(AgentKind::Pi)
                 } else {
                     match_agent_bin_name(script.strip_suffix(".js")?)
@@ -199,6 +203,18 @@ pub fn extract_conv_id_from_fd_path(
         }
         AgentKind::Pi => extract_underscore_jsonl_id(&cleaned, "/.pi/agent/sessions/")
             .or_else(|| extract_underscore_jsonl_id(&cleaned, "/.omp/agent/sessions/"))
+            .or_else(|| extract_underscore_jsonl_id(&cleaned, "/pi/agent/sessions/"))
+            .or_else(|| extract_underscore_jsonl_id(&cleaned, "/omp/agent/sessions/"))
+            .or_else(|| {
+                std::env::var("PI_CODING_AGENT_DIR")
+                    .ok()
+                    .map(|d| d.trim().trim_end_matches('/').replace('\\', "/"))
+                    .filter(|d| !d.is_empty())
+                    .and_then(|d| {
+                        let marker = format!("{d}/sessions/");
+                        extract_underscore_jsonl_id(&cleaned, &marker)
+                    })
+            })
             .map(|id| (id, Some(PathBuf::from(cleaned)))),
         AgentKind::Claude => {
             if cleaned.contains("/.claude/projects/") && cleaned.ends_with(".jsonl") {

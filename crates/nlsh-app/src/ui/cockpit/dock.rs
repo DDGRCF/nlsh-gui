@@ -71,9 +71,15 @@ pub(super) fn render_command_dock(
         let locked = ui.locked_panes.contains(&layout.focused);
         let first = layer.glyphs.len();
         let msg = if locked {
-            format!("快捷键已锁定 · {} ({})", layout.focused, rec_ag)
+            if crate::ui::i18n::is_en() {
+                format!("Locked · {} ({})", layout.focused, rec_ag)
+            } else {
+                format!("锁定 · {} ({})", layout.focused, rec_ag)
+            }
+        } else if crate::ui::i18n::is_en() {
+            format!("Direct · {} ({})", layout.focused, rec_ag)
         } else {
-            format!("终端输入 · {} ({})", layout.focused, rec_ag)
+            format!("直通 · {} ({})", layout.focused, rec_ag)
         };
         layer.push_text(
             atlas,
@@ -89,7 +95,11 @@ pub(super) fn render_command_dock(
         );
         dock_hint(layer, atlas, ui, first, [PANE_GAP + 12., dock_y, available, dock_h]);
         if status > 0. {return ime_cursor_rect;}
-        let wake_lbl = if locked { "Alt+M 解锁" } else { "Alt+Space 唤醒" };
+        let wake_lbl = if locked {
+            crate::ui::i18n::t("Alt+M 解锁", "Alt+M Unlock")
+        } else {
+            crate::ui::i18n::t("Alt+Space 指令栏", "Alt+Space Dock")
+        };
         let ww = atlas.measure_text_width(wake_lbl, 11.0, false) + 16.0;
         let wr = [w - ww - PANE_GAP, dock_y + PANE_GAP, ww, 22.0];
         if locked { hits.push(HitRegion { rect: wr, target: HitTarget::ShortcutLock }); }
@@ -125,15 +135,15 @@ pub(super) fn render_command_dock(
     let bar_h = dock_h - 2.0 * PANE_GAP;
     let dock_focused = ui.dock_focused();
 
-    let (mode_col, mode_lbl) = match ui.input_mode {
+    let (mode_col, mode_lbl, mode_icon) = match ui.input_mode {
         InputMode::Auto => match ui.live_route_hint {
-            None => (TEXT_SECONDARY, "Auto"),
-            Some(LiveRouteHint::Bash) => (ACCENT_BASH, "Auto·Sh"),
-            Some(LiveRouteHint::Nl) => (ACCENT_NL, "Auto·AI"),
-            Some(LiveRouteHint::Spawn) => (ACCENT_SPAWN, "Auto·Agent"),
+            None => (TEXT_SECONDARY, crate::ui::i18n::t("自动", "Auto"), ModeIcon::Auto),
+            Some(LiveRouteHint::Bash) => (ACCENT_BASH, crate::ui::i18n::t("终端", "Shell"), ModeIcon::Shell),
+            Some(LiveRouteHint::Nl) => (ACCENT_NL, crate::ui::i18n::t("智能", "AI"), ModeIcon::Ai),
+            Some(LiveRouteHint::Spawn) => (ACCENT_SPAWN, crate::ui::i18n::t("面板", "Pane"), ModeIcon::Agent),
         },
-        InputMode::ForceBash => (ACCENT_BASH, "Bash"),
-        InputMode::ForceNl => (ACCENT_NL, "AI"),
+        InputMode::ForceBash => (ACCENT_BASH, crate::ui::i18n::t("命令", "Bash"), ModeIcon::Shell),
+        InputMode::ForceNl => (ACCENT_NL, crate::ui::i18n::t("智能", "AI"), ModeIcon::Ai),
     };
 
     let mode_col = if dock_focused { mode_col } else { TEXT_MUTED };
@@ -158,28 +168,38 @@ pub(super) fn render_command_dock(
         if dock_focused { 0.075 } else { 0.035 },
     );
 
-    // 框内左侧：嵌入模式芯片 + 轻量目标标识 + 细竖线
+    // 框内左侧：矢量图标 + 简洁短标签受光模式胶囊 + 目标标识 + 细竖线
     let mut dx = bar_x + 8.0;
     let chip_h = 22.0;
     let chip_y = bar_y + (bar_h - chip_h) * 0.5;
+    let icon_space = 15.0;
     let lw = atlas.measure_text_width_bold(mode_lbl, 11.0, false, true);
-    let mode_w = (lw + 16.0).max(48.0);
+    let mode_w = (8.0 + icon_space + lw + 9.0).max(52.0);
     let mode_r = [dx, chip_y, mode_w, chip_h];
     let mode_hov = point_in_rect(ui.hover_pos, mode_r);
-    layer.push_rounded_rect(
+    layer.push_gradient_rect(
         mode_r[0],
         mode_r[1],
         mode_r[2],
         mode_r[3],
         6.0,
-        rgba_hex(mode_col, if mode_hov { 0.22 } else { 0.13 }),
+        rgba_hex(mode_col, if mode_hov { 0.26 } else { 0.17 }),
+        rgba_hex(mode_col, if mode_hov { 0.16 } else { 0.09 }),
         0.75,
-        rgba_hex(mode_col, if dock_focused { 0.32 } else { 0.18 }),
+        rgba_hex(mode_col, if dock_focused { 0.42 } else { 0.22 }),
+        if dock_focused { 0.055 } else { 0.0 },
+    );
+    draw_mode_icon(
+        layer,
+        dx + 12.5,
+        chip_y + chip_h * 0.5,
+        mode_icon,
+        rgba_hex(mode_col, if dock_focused { 0.98 } else { 0.8 }),
     );
     layer.push_text(
         atlas,
         mode_lbl,
-        dx + (mode_w - lw) * 0.5,
+        dx + 8.0 + icon_space,
         text_y_centered(chip_y, chip_h, 11.0),
         11.0,
         mode_col,
@@ -232,7 +252,7 @@ pub(super) fn render_command_dock(
     if ui.dock_text.is_empty() && preedit_str.is_empty() {
         layer.push_text(
             atlas,
-            if input_avail < 70. { "" } else { "输入指令…" },
+            if input_avail < 70. { "" } else { crate::ui::i18n::t("输入指令…", "Type a command…") },
             text_x,
             text_y_centered(bar_y, bar_h, 12.0),
             12.0,
@@ -321,6 +341,68 @@ pub(super) fn render_command_dock(
     }
     ime_cursor_rect[0] = ime_cursor_rect[0].clamp(text_x, text_x + input_avail - 2.);
     ime_cursor_rect
+}
+
+#[derive(Clone, Copy)]
+enum ModeIcon {
+    Auto,
+    Shell,
+    Ai,
+    Agent,
+}
+
+fn draw_mode_icon(layer: &mut DrawLayer, cx: f32, cy: f32, kind: ModeIcon, color: [f32; 4]) {
+    let soft = [color[0], color[1], color[2], color[3] * 0.45];
+    match kind {
+        ModeIcon::Auto => {
+            // 极简路由环 + 中心微点
+            layer.push_rounded_rect(cx - 5.0, cy - 5.0, 10.0, 10.0, 5.0, [0.0; 4], 1.15, color);
+            layer.push_rounded_rect(cx - 1.75, cy - 1.75, 3.5, 3.5, 1.75, color, 0.0, [0.0; 4]);
+        }
+        ModeIcon::Shell => {
+            // 迷你终端 >_ 提示符
+            for i in -3i32..=3 {
+                let d = i as f32;
+                let px = cx - 2.0 - d.abs() * 0.85;
+                layer.push_rect(px - 0.6, cy + d * 0.85 - 0.6, 1.25, 1.25, color);
+            }
+            layer.push_rect(cx + 0.5, cy + 2.6, 4.2, 1.25, color);
+        }
+        ModeIcon::Ai => {
+            // 精致 AI 四角星芒（Sparkle）
+            for s in 0..=8 {
+                let t = (s as f32 / 8.0) * 2.0 - 1.0; // -1..1
+                let thick = ((1.0 - t.abs()) * 2.4).max(1.0);
+                layer.push_rounded_rect(
+                    cx + t * 4.2 - thick * 0.5,
+                    cy - thick * 0.5,
+                    thick,
+                    thick,
+                    thick * 0.4,
+                    color,
+                    0.0,
+                    [0.0; 4],
+                );
+                layer.push_rounded_rect(
+                    cx - thick * 0.5,
+                    cy + t * 4.6 - thick * 0.5,
+                    thick,
+                    thick,
+                    thick * 0.4,
+                    color,
+                    0.0,
+                    [0.0; 4],
+                );
+            }
+            layer.push_rounded_rect(cx + 3.2, cy - 4.6, 2.0, 2.0, 1.0, soft, 0.0, [0.0; 4]);
+        }
+        ModeIcon::Agent => {
+            // 多面板指挥舱徽章（主块 + 右侧双副格）
+            layer.push_rounded_rect(cx - 5.0, cy - 4.5, 4.6, 9.0, 1.3, color, 0.0, [0.0; 4]);
+            layer.push_rounded_rect(cx + 0.6, cy - 4.5, 4.4, 3.8, 1.2, [0.0; 4], 1.15, color);
+            layer.push_rounded_rect(cx + 0.6, cy + 0.6, 4.4, 3.9, 1.2, soft, 1.1, color);
+        }
+    }
 }
 
 fn dock_hint(layer: &mut DrawLayer, atlas: &mut GlyphAtlas, ui: &UiState, first: usize, rect: [f32;4]) {

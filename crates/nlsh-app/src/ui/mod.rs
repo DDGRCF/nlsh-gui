@@ -4,6 +4,7 @@ pub mod cockpit;
 pub mod controller;
 mod desktop;
 mod dock_status;
+pub mod i18n;
 mod menu;
 pub mod motion;
 mod notices;

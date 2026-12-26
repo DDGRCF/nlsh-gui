@@ -112,10 +112,17 @@ impl CockpitApp {
         };
         let quota_windows: Vec<u8> = quota_agent
             .and_then(|ag| self.telemetry_snap.quotas.get(&ag))
-            .map(|q| q.windows.iter().take(3).map(|w| w.used_percent).collect())
+            .map(|q| q.windows.iter().take(4).map(|w| w.used_percent).collect())
             .unwrap_or_default();
+        let focused_rec = self.registry.get(self.layout.focused);
         let target_quota_h = quota_agent
-            .map(|ag| estimate_single_agent_quota_h(ag, &self.telemetry_snap))
+            .map(|ag| {
+                crate::ui::sidebar::estimate_single_agent_quota_h_for(
+                    ag,
+                    focused_rec,
+                    &self.telemetry_snap,
+                )
+            })
             .unwrap_or(0.0);
         let target_disk_pct = self
             .ui

@@ -359,17 +359,19 @@ pub(super) fn footer_with(
     let y = super::cockpit::text_y_centered(mid - 10., 20., 11.);
     let help = (!kind.more(ui).is_empty()).then(|| {
         let label = if kind.typing() {
-            "F1 更多"
+            super::i18n::t("F1 更多", "F1 More")
         } else {
-            "H 更多"
+            super::i18n::t("H 更多", "H More")
         };
         (label, atlas.measure_text_width(label, 11., false))
     });
     let end = right - help.map_or(0., |(_, w)| w + 16.);
     let mut left = x + inset;
     for &(key, action) in common {
-        let kw = atlas.measure_text_width(key, 10.5, false) + 10.;
-        let aw = atlas.measure_text_width(action, 11., false);
+        let key_lbl = super::i18n::tr(key);
+        let act_lbl = super::i18n::tr(action);
+        let kw = atlas.measure_text_width(key_lbl, 10.5, false) + 10.;
+        let aw = atlas.measure_text_width(act_lbl, 11., false);
         if left + kw + 5. + aw > end {
             break;
         }
@@ -385,7 +387,7 @@ pub(super) fn footer_with(
         );
         layer.push_text(
             atlas,
-            key,
+            key_lbl,
             left + 5.,
             super::cockpit::text_y_centered(mid - 8.5, 17., 10.5),
             10.5,
@@ -397,7 +399,7 @@ pub(super) fn footer_with(
         );
         layer.push_text(
             atlas,
-            action,
+            act_lbl,
             left + kw + 5.,
             y,
             11.,
@@ -497,6 +499,7 @@ pub(super) fn render(
                 target: HitTarget::ProjectEdit(key),
             });
         }
+        let act_lbl = super::i18n::tr(action);
         let kw = atlas.measure_text_width(key, 10.5, true) + 10.;
         layer.push_rounded_rect(
             left + 14.,
@@ -522,7 +525,7 @@ pub(super) fn render(
         );
         layer.push_text(
             atlas,
-            action,
+            act_lbl,
             left + 104.,
             y,
             12.,
@@ -539,7 +542,7 @@ pub(super) fn render(
     layer.push_text(atlas, "Esc", left + 19., super::cockpit::text_y_centered(fy, 17., 10.5), 10.5, TEXT_PRIMARY, 0.92, false, false, None);
     layer.push_text(
         atlas,
-        "返回",
+        super::i18n::t("返回", "Back"),
         left + 14. + esc_w + 6.,
         super::cockpit::text_y_centered(fy, 17., 11.),
         11.,

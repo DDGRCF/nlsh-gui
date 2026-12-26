@@ -2,7 +2,8 @@ use crate::context::{read_opencode_context, FileTailCache};
 use crate::proc_bind::resolve_pane_binding;
 use crate::quota::{
     fetch_agy_quota_blocking, fetch_claude_quota_blocking, fetch_codex_quota_blocking,
-    fetch_omp_quota_blocking, fetch_opencode_quota_blocking, unix_ms_now, QuotaCache,
+    fetch_omp_quota_blocking, fetch_opencode_quota_blocking, map_pi_provider_quota, unix_ms_now,
+    QuotaCache,
 };
 use nlsh_core::{AgentActivity, AgentKind, ContextUsage, PaneId, QuotaInfo};
 use std::collections::HashMap;
@@ -71,10 +72,12 @@ impl TelemetryService {
                     force_bg.swap(false, std::sync::atomic::Ordering::SeqCst);
                 let home_c = home.clone();
 
-                let (next_panes, active_model, next_tail_cache) =
+                let (next_panes, agy_model, pi_provider, pi_model, next_tail_cache) =
                     tokio::task::spawn_blocking(move || {
                         let mut out_panes = HashMap::new();
-                        let mut any_model = String::new();
+                        let mut agy_model = String::new();
+                        let mut pi_provider = String::new();
+                        let mut pi_model = String::new();
                         for p in snapshot_inputs {
                             let binding = match p.pid {
                                 Some(pid) => resolve_pane_binding(pid, &p.cwd, &home_c),
@@ -104,8 +107,20 @@ impl TelemetryService {
                                 }),
                                 _ => snap.title,
                             };
-                            if any_model.is_empty() && !snap.model.is_empty() {
-                                any_model = snap.model.clone();
+                            // 按 Agent 各自记录活跃 model / provider，避免跨面板串扰。
+                            match agent {
+                                AgentKind::Agy if agy_model.is_empty() && !snap.model.is_empty() => {
+                                    agy_model = snap.model.clone();
+                                }
+                                AgentKind::Pi => {
+                                    if pi_provider.is_empty() && !snap.provider.is_empty() {
+                                        pi_provider = snap.provider.clone();
+                                    }
+                                    if pi_model.is_empty() && !snap.model.is_empty() {
+                                        pi_model = snap.model.clone();
+                                    }
+                                }
+                                _ => {}
                             }
                             let running = p.command_running || p.pid.is_some_and(crate::proc_bind::foreground_command);
                             let act = if agent.is_agent() {
@@ -134,7 +149,7 @@ impl TelemetryService {
                                 },
                             );
                         }
-                        (out_panes, any_model, tail_cache)
+                        (out_panes, agy_model, pi_provider, pi_model, tail_cache)
                     })
                     .await
                     .unwrap_or_default();
@@ -178,7 +193,7 @@ impl TelemetryService {
                     );
                 }
                 {
-                    let am = active_model.clone();
+                    let am = agy_model.clone();
                     spawn_slow(
                         AgentKind::Agy,
                         60_000,
@@ -196,18 +211,26 @@ impl TelemetryService {
                     );
                 }
                 {
-                    let am = active_model.clone();
+                    let pp = pi_provider.clone();
+                    let pm = pi_model.clone();
                     spawn_slow(
                         AgentKind::Pi,
                         60_000,
                         30_000,
-                        Box::new(move || fetch_omp_quota_blocking(&am, unix_ms_now())),
+                        Box::new(move || fetch_omp_quota_blocking(&pp, &pm, unix_ms_now())),
                     );
+                }
+
+                let mut quotas = quota_cache.peek_all();
+                if !quotas.contains_key(&AgentKind::Pi) && !pi_provider.is_empty() {
+                    if let Some(mapped) = map_pi_provider_quota(&pi_provider, &quotas) {
+                        quotas.insert(AgentKind::Pi, mapped);
+                    }
                 }
 
                 let snap = TelemetrySnapshot {
                     panes: next_panes,
-                    quotas: quota_cache.peek_all(),
+                    quotas,
                     updated_ms: unix_ms_now(),
                 };
                 let _ = tx.send(snap);

@@ -308,15 +308,21 @@ fn sdf_rounded_box(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
     return min(max(q.x, q.y), 0.0) + length(max(q, vec2<f32>(0.0, 0.0))) - r;
 }
 
+fn ign(p: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let d = sdf_rounded_box(in.local_pos, in.half_size, in.radius);
+    let dither = (ign(in.clip_pos.xy) - 0.5) / 255.0;
     if (in.softness > 0.001) {
         let falloff = 1.0 - smoothstep(-in.softness, 0.0, d);
         if (falloff <= 0.001) {
             discard;
         }
-        return vec4<f32>(in.fill_color.rgb, in.fill_color.a * falloff * falloff);
+        let a = clamp(in.fill_color.a * falloff * falloff + dither, 0.0, 1.0);
+        return vec4<f32>(in.fill_color.rgb, a);
     }
     let aa = 0.75 / max(globals.scale_factor, 1.0);
     let outer_alpha = 1.0 - smoothstep(-aa, aa, d);
@@ -325,6 +331,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     }
     let grad_t = clamp((in.local_pos.y + in.half_size.y) / max(in.half_size.y * 2.0, 1.0), 0.0, 1.0);
     var col = mix(in.fill_color, in.fill_color_bottom, grad_t);
+    col = vec4<f32>(clamp(col.rgb + vec3<f32>(dither), vec3<f32>(0.0), vec3<f32>(1.0)), col.a);
     if (in.top_highlight > 0.001) {
         let top_dist = in.local_pos.y + in.half_size.y - in.border_width;
         let rim = (1.0 - smoothstep(0.0, 1.35, abs(top_dist)))
@@ -336,7 +343,17 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     }
     if (in.border_width > 0.0) {
         let border_mix = smoothstep(-in.border_width - aa, -in.border_width + aa, d);
-        col = mix(col, in.border_color, border_mix);
+        var bcol = in.border_color;
+        // 顶部受光、底部背光的渐变描边，赋予容器真实物理厚度感。
+        if (in.top_highlight > 0.001) {
+            let top_lit = mix(
+                min(bcol.rgb + vec3<f32>(in.top_highlight * 1.6), vec3<f32>(1.0)),
+                bcol.rgb * 0.82,
+                grad_t,
+            );
+            bcol = vec4<f32>(top_lit, bcol.a * mix(1.0, 0.86, grad_t));
+        }
+        col = mix(col, bcol, border_mix);
     }
     return vec4<f32>(col.rgb, col.a * outer_alpha);
 }

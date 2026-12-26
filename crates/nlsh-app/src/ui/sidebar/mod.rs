@@ -130,14 +130,54 @@ fn fit_label(atlas: &mut GlyphAtlas, text: &str, size: f32, bold: bool, width: f
     best
 }
 
-pub fn estimate_single_agent_quota_h(agent: AgentKind, telemetry: &TelemetrySnapshot) -> f32 {
-    let q = telemetry.quotas.get(&agent);
-    let win_count = q.map(|qi| qi.windows.len().min(3)).unwrap_or(0);
-    let has_summary = q.map(|qi| !qi.summary.is_empty()).unwrap_or(false);
-    if win_count > 0 {
-        QUOTA_HEADING + win_count as f32 * QUOTA_ROW + if has_summary { 16.0 } else { 0.0 } + 10.0
+pub fn format_tokens_compact(n: u64) -> String {
+    if n >= 1_000_000 {
+        format!("{:.1}M", n as f64 / 1_000_000.0)
+    } else if n >= 1_000 {
+        format!("{:.1}k", n as f64 / 1_000.0)
     } else {
-        QUOTA_HEADING + 16.0 + SECTION_GAP + 10.0
+        n.to_string()
+    }
+}
+
+fn context_summary_line(rec: Option<&PaneRecord>, agent: AgentKind) -> Option<String> {
+    let ctx = &rec.filter(|r| r.agent == agent)?.context;
+    if ctx.used_tokens == 0 {
+        return None;
+    }
+    let used = format_tokens_compact(ctx.used_tokens);
+    let mut s = if ctx.max_tokens > 0 {
+        let max = format_tokens_compact(ctx.max_tokens);
+        if crate::ui::i18n::is_en() {
+            format!("Ctx {used}/{max}")
+        } else {
+            format!("上下文 {used}/{max}")
+        }
+    } else if crate::ui::i18n::is_en() {
+        format!("Tokens {used}")
+    } else {
+        format!("消耗 {used}")
+    };
+    if let Some(cost) = ctx.cost_usd.filter(|&c| c > 0.0001) {
+        s.push_str(&format!(" · ${cost:.2}"));
+    }
+    Some(s)
+}
+
+pub fn estimate_single_agent_quota_h_for(
+    agent: AgentKind,
+    focused_rec: Option<&PaneRecord>,
+    telemetry: &TelemetrySnapshot,
+) -> f32 {
+    let q = telemetry.quotas.get(&agent);
+    let win_count = q.map(|qi| qi.windows.len().min(4)).unwrap_or(0);
+    let has_summary = q.map(|qi| !qi.summary.is_empty()).unwrap_or(false);
+    let has_ctx = context_summary_line(focused_rec, agent).is_some();
+    let extra = (if has_summary { 16.0 } else { 0.0 }) + (if has_ctx { 16.0 } else { 0.0 });
+    if win_count > 0 {
+        QUOTA_HEADING + win_count as f32 * QUOTA_ROW + extra + 10.0
+    } else {
+        QUOTA_HEADING + 16.0 + extra + SECTION_GAP + 10.0
     }
 }
 
@@ -257,7 +297,7 @@ pub fn render_sidebar(
             hx += ICON_COLUMN + 4.0;
             let tw = layer.push_text(
                 atlas,
-                "文件",
+                crate::ui::i18n::t("文件", "Files"),
                 hx,
                 text_y_centered(header_y, PANE_HEADER_H, 11.5),
                 11.5,
@@ -308,30 +348,29 @@ pub fn render_sidebar(
             target: HitTarget::SidebarToggle,
         });
 
-        let ref_tw = atlas.measure_text_width("刷新", 10.5, false);
-        let ref_w = ref_tw + 12.0;
-        let ref_r = [tog_r[0] - ref_w - 4.0, btn_y, ref_w, 22.0];
+        let ref_lbl = crate::ui::i18n::t("刷新", "Sync");
+        let ref_tw = atlas.measure_text_width(ref_lbl, 10.5, false);
+        let ref_w = ref_tw + 14.0;
+        let ref_r = [tog_r[0] - ref_w - 4.0, btn_y + 1.0, ref_w, 20.0];
         let ref_hov = point_in_rect(ui.hover_pos, ref_r);
-        if ref_hov {
-            layer.push_rounded_rect(
-                ref_r[0],
-                ref_r[1],
-                ref_r[2],
-                ref_r[3],
-                5.0,
-                rgba_hex(BG_HOVER, 0.9),
-                0.0,
-                [0.0; 4],
-            );
-        }
+        layer.push_rounded_rect(
+            ref_r[0],
+            ref_r[1],
+            ref_r[2],
+            ref_r[3],
+            5.0,
+            rgba_hex(if ref_hov { BG_HOVER } else { BG_L2 }, if ref_hov { 0.92 } else { 0.55 }),
+            0.75,
+            rgba_hex(if ref_hov { BORDER_STRONG } else { BORDER_SUBTLE }, if ref_hov { 0.9 } else { 0.65 }),
+        );
         layer.push_text(
             atlas,
-            "刷新",
+            ref_lbl,
             ref_r[0] + (ref_w - ref_tw) * 0.5,
             text_y_centered(ref_r[1], ref_r[3], 10.5),
             10.5,
-            if ref_hov { TEXT_PRIMARY } else { TEXT_MUTED },
-            1.0,
+            if ref_hov { TEXT_PRIMARY } else { TEXT_SECONDARY },
+            0.92,
             false,
             false,
             None,
@@ -349,7 +388,7 @@ pub fn render_sidebar(
 
     // 上半部分：仅当前聚焦 Agent 额度卡片（展开/收起及卡片高度变换均平滑推下目录）
     if let Some(ag) = active_quota_agent.filter(|_| quota_t > 0.01) {
-        let target_quota_h = estimate_single_agent_quota_h(ag, telemetry);
+        let target_quota_h = estimate_single_agent_quota_h_for(ag, focused_rec, telemetry);
         let full_quota_h = if ui.motion.enabled && ui.motion.quota_card_height_anim > 1.0 {
             ui.motion.quota_card_height_anim
         } else {
@@ -635,7 +674,7 @@ fn render_single_agent_quota_card(
     // Agent 名称和面板编号已在侧栏顶部显示，卡片只呈现用量、套餐和模型。
     let label_w = layer.push_text(
         atlas,
-        "用量",
+        crate::ui::i18n::t("用量", "Usage"),
         cx,
         card_y,
         11.5,
@@ -699,16 +738,19 @@ fn render_single_agent_quota_card(
     }
 
     let mut wy = card_y + QUOTA_HEADING;
+    let ctx_line = context_summary_line(focused_rec, agent);
     if let Some(q) = focused_q {
+        let stale_alpha = if q.stale { 0.62 } else { 1.0 };
         if q.windows.is_empty() {
             let msg = if q.summary.is_empty() {
-                "暂无用量窗口".to_string()
+                crate::ui::i18n::t("暂无用量", "No data").to_string()
             } else {
                 q.summary.clone()
             };
-            layer.push_text(atlas, &msg, cx, wy, 10.5, TEXT_SECONDARY, alpha, false, false, Some(cw_in));
+            layer.push_text(atlas, &msg, cx, wy, 10.5, TEXT_SECONDARY, alpha * stale_alpha, false, false, Some(cw_in));
+            wy += 16.0;
         } else {
-            for (idx, win) in q.windows.iter().take(3).enumerate() {
+            for (idx, win) in q.windows.iter().take(4).enumerate() {
                 let cd = format_reset_countdown(win.resets_at_unix_sec, now_sec);
                 let left_s = if cd.is_empty() {
                     win.label.clone()
@@ -717,7 +759,11 @@ fn render_single_agent_quota_card(
                 };
                 let anim_pct = ui.motion.quota_bar_display(agent, idx, win.used_percent);
                 let show_pct = anim_pct.round().clamp(0.0, 100.0) as u8;
-                let pct_s = format!("{show_pct}%");
+                let pct_s = if q.stale {
+                    format!("{show_pct}%*")
+                } else {
+                    format!("{show_pct}%")
+                };
                 let pw = atlas.measure_text_width_bold(&pct_s, 11.0, false, true);
                 layer.push_text(
                     atlas,
@@ -726,7 +772,7 @@ fn render_single_agent_quota_card(
                     wy,
                     10.5,
                     TEXT_SECONDARY,
-                    alpha,
+                    alpha * stale_alpha,
                     false,
                     false,
                     Some((cw_in - pw - 6.0).max(40.0)),
@@ -739,7 +785,7 @@ fn render_single_agent_quota_card(
                     wy,
                     11.0,
                     if show_pct >= 60 { dot_c } else { TEXT_PRIMARY },
-                    alpha,
+                    alpha * stale_alpha,
                     false,
                     true,
                     None,
@@ -760,7 +806,7 @@ fn render_single_agent_quota_card(
                     (cw_in * (anim_pct / 100.0)).max(5.0)
                 };
                 if fw > 0.5 {
-                    layer.push_rounded_rect(cx, wy + 17.0, fw, 4.5, 2.25, rgba_hex(dot_c, 0.95 * alpha), 0.0, [0.0; 4]);
+                    layer.push_rounded_rect(cx, wy + 17.0, fw, 4.5, 2.25, rgba_hex(dot_c, 0.95 * alpha * stale_alpha), 0.0, [0.0; 4]);
                 }
                 wy += QUOTA_ROW;
             }
@@ -772,23 +818,39 @@ fn render_single_agent_quota_card(
                     wy - 2.0,
                     10.0,
                     TEXT_MUTED,
-                    alpha,
+                    alpha * stale_alpha,
                     false,
                     false,
                     Some(cw_in),
                 );
+                wy += 16.0;
             }
         }
     } else {
         layer.push_text(
             atlas,
-            "暂未检测到凭据，点击右上刷新",
+            crate::ui::i18n::t("未检测到凭据", "No credentials"),
             cx,
             wy,
             10.5,
             TEXT_MUTED,
             0.9 * alpha,
             false,
+            false,
+            Some(cw_in),
+        );
+        wy += 16.0;
+    }
+    if let Some(ctx_s) = ctx_line {
+        layer.push_text(
+            atlas,
+            &ctx_s,
+            cx,
+            wy - 1.0,
+            10.0,
+            TEXT_SECONDARY,
+            0.92 * alpha,
+            true,
             false,
             Some(cw_in),
         );
@@ -830,32 +892,86 @@ fn render_shell_sidebar_body(
         let mut title_w = inner_w;
         if let Some(git) = &data.git {
             let dirty = git.count > 0;
-            let dot_w = if dirty { 11. } else { 0. };
-            let max_label = (inner_w * 0.51 - 18. - dot_w).max(12.);
-            let label = fit_label(atlas, &git.branch, 11.5, false, max_label);
-            let label_w = atlas.measure_text_width(&label, 11.5, false).ceil();
-            let x = right - label_w - dot_w - 18.;
-            title_w = (x - left - 10.).max(1.);
-            let rect = [x - 4., cy - 2., right - x + 8., title_h + 4.];
-            let color = if point_in_rect(ui.hover_pos, rect) { ACCENT_BASH } else { TEXT_SECONDARY };
-            draw_branch(header_layer, x, cy + 3., color);
-            header_layer.push_text(atlas, &label, x + 18., text_y_centered(cy, title_h, 11.5),
-                11.5, color, 1., false, false, None);
+            let dot_w = if dirty { 10. } else { 0. };
+            let pill_pad = 7.;
+            let max_label = (inner_w * 0.50 - 16. - dot_w - pill_pad * 2.).max(12.);
+            let label = fit_label(atlas, &git.branch, 11.0, false, max_label);
+            let label_w = atlas.measure_text_width(&label, 11.0, false).ceil();
+            let pill_w = label_w + dot_w + 16. + pill_pad * 2.;
+            let pill_h = 20.;
+            let px = right - pill_w;
+            let py = cy + (title_h - pill_h) * 0.5;
+            title_w = (px - left - 8.).max(1.);
+            let rect = [px, py, pill_w, pill_h];
+            let hov = point_in_rect(ui.hover_pos, rect);
+            let color = if hov { ACCENT_BASH } else { TEXT_SECONDARY };
+            header_layer.push_rounded_rect(
+                px,
+                py,
+                pill_w,
+                pill_h,
+                6.,
+                rgba_hex(
+                    if hov { BG_HOVER } else { BG_L2 },
+                    if hov { 0.92 } else { 0.72 },
+                ),
+                0.75,
+                rgba_hex(
+                    if hov {
+                        ACCENT_BASH
+                    } else if dirty {
+                        STATUS_ORANGE
+                    } else {
+                        BORDER_SUBTLE
+                    },
+                    if hov {
+                        0.45
+                    } else if dirty {
+                        0.36
+                    } else {
+                        0.82
+                    },
+                ),
+            );
+            draw_branch(header_layer, px + pill_pad, py + 3., color);
+            header_layer.push_text(
+                atlas,
+                &label,
+                px + pill_pad + 16.,
+                text_y_centered(py, pill_h, 11.0),
+                11.0,
+                color,
+                1.,
+                false,
+                false,
+                None,
+            );
             if dirty {
-                header_layer.push_rounded_rect(right - 5., cy + 7.5, 5., 5., 2.5,
-                    rgba_hex(STATUS_ORANGE, 0.95), 0., [0.; 4]);
+                header_layer.push_rounded_rect(
+                    right - pill_pad - 5.,
+                    py + (pill_h - 5.) * 0.5,
+                    5.,
+                    5.,
+                    2.5,
+                    rgba_hex(STATUS_ORANGE, 0.95),
+                    0.,
+                    [0.; 4],
+                );
             }
-            hits.push(HitRegion { rect, target: HitTarget::GitOpen });
+            hits.push(HitRegion { rect: [px, py, pill_w + 4., pill_h], target: HitTarget::GitOpen });
         }
         let cwd=Path::new(&data.cwd);
         let mut name_x=left;
         if let Some(parent)=cwd.parent() {
             let rect=[left-4.,cy-2.,22.,title_h+4.];
             let hovered=point_in_rect(ui.hover_pos,rect);
-            header_layer.push_text(atlas,"↑",left, text_y_centered(cy,title_h,13.),13.,
+            if hovered {
+                header_layer.push_rounded_rect(rect[0], cy - 1., rect[2], title_h + 2., 5., rgba_hex(BG_HOVER, 0.85), 0., [0.; 4]);
+            }
+            header_layer.push_text(atlas,"↑",left + 1., text_y_centered(cy,title_h,12.5),12.5,
                 if hovered {TEXT_PRIMARY}else{TEXT_MUTED},1.,false,false,None);
             hits.push(HitRegion{rect,target:HitTarget::SidebarDirOpen(parent.to_owned())});
-            name_x+=20.;
+            name_x+=21.;
         }
         let name=cwd.file_name().and_then(|n|n.to_str()).unwrap_or(&data.cwd);
         let width=(title_w-(name_x-left)).max(8.);
@@ -970,23 +1086,32 @@ fn render_shell_sidebar_body(
         Some(fit_label(atlas,&shorten_home_path(&data.cwd),10.,false,inner_w))
     } else if explorer.active {
         Some(if explorer.directory.as_deref().is_some_and(|p| p != data.cwd) {
-            "读取中…".into()
+            crate::ui::i18n::t("读取中…", "Loading…").into()
         } else if max_loaded == 0 {
-            if explorer.query.is_some() { "没有匹配的文件".into() } else { "目录为空或无法读取".into() }
+            if explorer.query.is_some() {
+                crate::ui::i18n::t("无匹配", "No matches").into()
+            } else {
+                crate::ui::i18n::t("空目录", "Empty").into()
+            }
+        } else if explorer.marked.is_empty() {
+            format!("{} / {}", explorer.cursor + 1, max_loaded)
+        } else if crate::ui::i18n::is_en() {
+            format!("{} selected", explorer.marked.len())
         } else {
-            if explorer.marked.is_empty(){ format!("{} / {}", explorer.cursor + 1, max_loaded) }
-            else {format!("已选 {} 项",explorer.marked.len())}
+            format!("已选 {} 项", explorer.marked.len())
         })
     } else if max_loaded < data.entries.len() {
-        Some(format!(
-            "已加载 {max_loaded}/{}",
-            data.entries.len()
-        ))
+        Some(if crate::ui::i18n::is_en() {
+            format!("Loaded {max_loaded}/{}", data.entries.len())
+        } else {
+            format!("已加载 {max_loaded}/{}", data.entries.len())
+        })
     } else if start_idx + vis_rows < max_loaded {
-        Some(format!(
-            "还有 {} 项",
-            max_loaded - (start_idx + vis_rows)
-        ))
+        Some(if crate::ui::i18n::is_en() {
+            format!("{} more", max_loaded - (start_idx + vis_rows))
+        } else {
+            format!("还有 {} 项", max_loaded - (start_idx + vis_rows))
+        })
     } else {
         None
     };
@@ -1043,7 +1168,7 @@ fn render_shell_sidebar_body(
         );
         footer_layer.push_text(
             atlas,
-            "当前盘",
+            crate::ui::i18n::t("当前盘", "Disk"),
             icon_x + 16.0,
             label_y,
             11.0,

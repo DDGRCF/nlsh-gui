@@ -46,9 +46,9 @@ pub(super) fn render_overlays(
         });
 
         let title = match ui.agent_placement {
-            AgentLaunchPlacement::Auto => "新建面板",
-            AgentLaunchPlacement::Stack => "新建堆叠面板",
-            AgentLaunchPlacement::Floating => "新建悬浮面板",
+            AgentLaunchPlacement::Auto => crate::ui::i18n::t("新建面板", "New Pane"),
+            AgentLaunchPlacement::Stack => crate::ui::i18n::t("新建堆叠", "New Stack"),
+            AgentLaunchPlacement::Floating => crate::ui::i18n::t("新建浮窗", "New Float"),
         };
         layer.push_text(atlas,title,mx+16.,my+12.,14.,TEXT_PRIMARY,1.,false,true,None);
         // 单焦点原则：搜索框退居柔和内凹底槽，把视觉焦点留给当前选中的列表项。
@@ -63,7 +63,7 @@ pub(super) fn render_overlays(
         let cx = x+atlas.measure_text_width(&text,13.,false);
         layer.push_text(
             atlas,
-            if text.is_empty() {"搜索 Shell 或 Agent"} else {&text},
+            if text.is_empty() { crate::ui::i18n::t("搜索 Shell / Agent", "Search Shell / Agent") } else { &text },
             if text.is_empty() { x + 7. } else { x },
             y,
             13.,
@@ -76,7 +76,7 @@ pub(super) fn render_overlays(
         layer.push_rect(cx,y,1.5,17.,rgba_hex(ACCENT_PRIMARY,1.));
         *ime = [cx,y,1.5,17.];
         if items.is_empty() {
-            layer.push_text(atlas,"没有匹配项",x,my+top_seg_h+12.,12.,TEXT_MUTED,1.,false,false,None);
+            layer.push_text(atlas, crate::ui::i18n::t("没有匹配项", "No matches"), x, my+top_seg_h+12., 12., TEXT_MUTED, 1., false, false, None);
         }
         layer.push_rect(
             mx + 10.0,
@@ -168,33 +168,64 @@ pub(super) fn render_overlays(
         let hw = 472.0_f32.min(w - 28.0);
         let hx = (w - hw - 12.0).max(12.0);
         let hy = TOP_BAR_H + 8.0;
-        let lines = [
-            ("Alt+Space", if ui.model_available {"指令栏与终端切换，Esc 保留草稿"} else {"搜索命令和快捷键"}),
-            ("Alt+h/j/k/l", "聚焦左、下、上、右面板"),
-            ("Alt+Shift+h/j/k/l", "与相邻格换位，保持当前布局"),
-            ("Alt+P / 1–9", "面板列表 / 按当前工程面板编号跳转"),
-            ("列表 · r / f / h", "重命名 / 分支 / 交接给其他 Agent"),
-            ("F2 / Alt+Shift+F", "重命名当前面板 / 创建分支"),
-            ("Alt+A / T", "搜索新建面板 / 新建堆叠"),
-            ("Alt+[ / ]", "上一层 / 下一层"),
-            ("Alt+, / . / 0", "上一布局 / 下一布局 / 恢复递进分屏"),
-            ("Alt+F / Alt+V", "悬浮或放回 / 显隐悬浮层"),
-            ("Alt+Z", "放大当前面板或还原"),
-            ("Alt+U / Alt+Shift+U", "撤销 / 重做布局"),
-            ("Alt+O", "连接远程主机或返回本地"),
-            ("Alt+W / Alt+Shift+W", "工程列表，r 改名 / 收起当前工程"),
-            ("Alt+E / G", "文件树 / Git 改动"),
-            ("Alt+R / Alt+Shift+R", "运行中心 / 运行默认配置"),
-            ("Alt+B / Q", "切换侧栏 / 刷新 Agent 额度"),
-            ("Alt+N / Alt+Shift+N", "通知中心 / 跳到未读面板"),
-            ("Alt+M", "锁定或解锁当前面板，锁定时按键直通"),
-            ("Ctrl+Shift+N / W", "新建终端 / 关闭当前面板"),
-            ("Ctrl+Shift+D / E", "向右分屏 / 向下分屏"),
-            ("Ctrl+Shift+C / V", "复制 / 粘贴"),
-            ("Ctrl+, / = / - / 0", "设置 / 放大字号 / 缩小字号 / 还原"),
-            ("Alt+Shift+D", "窗口转后台，保留全部任务"),
-            ("Ctrl+Shift+Q × 2", "三秒内按两次，结束整个会话"),
-        ];
+        let en = crate::ui::i18n::is_en();
+        let lines = if en {
+            [
+                ("Alt+Space", if ui.model_available { "Dock / terminal (keeps draft)" } else { "Commands & shortcuts" }),
+                ("Alt+h/j/k/l", "Focus pane"),
+                ("Alt+Shift+h/j/k/l", "Swap pane"),
+                ("Alt+P / 1–9", "Switch pane / jump by ID"),
+                ("List · r / f / h", "Rename / Fork / Handoff"),
+                ("F2 / Alt+Shift+F", "Rename / Fork pane"),
+                ("Alt+A / T", "New pane / Stack"),
+                ("Alt+[ / ]", "Prev / Next tab"),
+                ("Alt+, / . / 0", "Prev / Next / Reset layout"),
+                ("Alt+F / Alt+V", "Float pane / Toggle layer"),
+                ("Alt+Z", "Zoom / Restore"),
+                ("Alt+U / Alt+Shift+U", "Undo / Redo layout"),
+                ("Alt+O", "SSH hosts / Local"),
+                ("Alt+W / Alt+Shift+W", "Projects (r) / Hide project"),
+                ("Alt+E / G", "Files / Git changes"),
+                ("Alt+R / Alt+Shift+R", "Tasks / Run default"),
+                ("Alt+B / Q", "Sidebar / Refresh quotas"),
+                ("Alt+N / Alt+Shift+N", "Notices / Next unread"),
+                ("Alt+M", "Lock pane keys"),
+                ("Ctrl+Shift+N / W", "New shell / Close pane"),
+                ("Ctrl+Shift+D / E", "Split right / down"),
+                ("Ctrl+Shift+C / V", "Copy / Paste"),
+                ("Ctrl+, / = / - / 0", "Settings / Font + − 0"),
+                ("Alt+Shift+D", "Detach (keep tasks)"),
+                ("Ctrl+Shift+Q × 2", "Quit session (×2 in 3s)"),
+            ]
+        } else {
+            [
+                ("Alt+Space", if ui.model_available { "指令栏 / 终端（保留草稿）" } else { "搜索命令与快捷键" }),
+                ("Alt+h/j/k/l", "聚焦相邻面板"),
+                ("Alt+Shift+h/j/k/l", "与相邻格换位"),
+                ("Alt+P / 1–9", "面板列表 / 按编号跳转"),
+                ("列表 · r / f / h", "重命名 / 分支 / 交接"),
+                ("F2 / Alt+Shift+F", "重命名 / 创建分支"),
+                ("Alt+A / T", "新建面板 / 堆叠"),
+                ("Alt+[ / ]", "上一页签 / 下一页签"),
+                ("Alt+, / . / 0", "切换 / 恢复布局"),
+                ("Alt+F / Alt+V", "悬浮 / 显隐悬浮层"),
+                ("Alt+Z", "放大或还原"),
+                ("Alt+U / Alt+Shift+U", "撤销 / 重做布局"),
+                ("Alt+O", "远程主机 / 本地"),
+                ("Alt+W / Alt+Shift+W", "工程（r 改名）/ 收起"),
+                ("Alt+E / G", "文件树 / Git 改动"),
+                ("Alt+R / Alt+Shift+R", "运行中心 / 默认任务"),
+                ("Alt+B / Q", "侧栏 / 刷新额度"),
+                ("Alt+N / Alt+Shift+N", "通知 / 未读面板"),
+                ("Alt+M", "锁定按键直通"),
+                ("Ctrl+Shift+N / W", "新建终端 / 关闭面板"),
+                ("Ctrl+Shift+D / E", "右分屏 / 下分屏"),
+                ("Ctrl+Shift+C / V", "复制 / 粘贴"),
+                ("Ctrl+, / = / - / 0", "设置 / 字号 + − 0"),
+                ("Alt+Shift+D", "转后台（保留任务）"),
+                ("Ctrl+Shift+Q × 2", "结束会话（3 秒两次）"),
+            ]
+        };
         let row_h = ((ui.height - hy - 60.) / lines.len() as f32).clamp(18., 23.);
         let hh = 52.0 + lines.len() as f32 * row_h;
         let layer = draw.add_layer(None);
@@ -217,7 +248,7 @@ pub(super) fn render_overlays(
         });
         layer.push_text(
             atlas,
-            "快捷键速查",
+            crate::ui::i18n::t("快捷键", "Shortcuts"),
             hx + 16.0,
             hy + 12.0,
             12.5,

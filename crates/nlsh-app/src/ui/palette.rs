@@ -237,15 +237,19 @@ impl Palette {
         if let Some((s, _)) = &ui.ime_preedit {
             text.push_str(s);
         }
-        let session_label = format!("{}   /   会话", self.session_host.as_deref().unwrap_or(""));
+        let session_label = if super::i18n::is_en() {
+            format!("{}   /   Sessions", self.session_host.as_deref().unwrap_or(""))
+        } else {
+            format!("{}   /   会话", self.session_host.as_deref().unwrap_or(""))
+        };
         let placeholder = if self.session_host.is_some() {
             &session_label
         } else if self.is_hosts {
-            "SSH 别名或 user@host:端口/会话名"
+            super::i18n::t("SSH 别名或 user@host", "SSH alias or user@host")
         } else if self.root.is_some() {
-            "搜索工程文件"
+            super::i18n::t("搜索文件…", "Search files…")
         } else {
-            "搜索命令或快捷键"
+            super::i18n::t("搜索命令…", "Search commands…")
         };
         let tw = atlas.measure_text_width(&text, 13., false).min(w - 46.);
         let cx = x + 16. + tw;
@@ -284,14 +288,14 @@ impl Palette {
                     &self.empty
                 } else if self.is_hosts {
                     if self.query.is_empty() {
-                        "未发现 SSH 别名，可直接输入地址"
+                        super::i18n::t("无 SSH 别名，直接输入地址", "Type user@host to connect")
                     } else {
-                        "Enter 连接输入的主机"
+                        super::i18n::t("Enter 连接主机", "Enter to connect")
                     }
                 } else if self.loading {
-                    "正在读取文件…"
+                    super::i18n::t("读取中…", "Loading…")
                 } else {
-                    "没有匹配项"
+                    super::i18n::t("无匹配", "No matches")
                 },
                 x + 20.,
                 y + 62.,
@@ -328,7 +332,7 @@ impl Palette {
             let kbd_pad = if key.is_empty() { 0. } else { 12. };
             l.push_text(
                 atlas,
-                label,
+                super::i18n::tr(label),
                 x + 21.,
                 text_y_centered(r[1], 32., 12.5),
                 12.5,
@@ -371,9 +375,9 @@ impl Palette {
             });
         }
         let pairs: &[(&str, &str)] = if self.is_hosts {
-            &[("↑↓", "选择"), ("Enter", "连接"), ("Tab", "会话"), ("Esc", "返回")]
+            &[("↑↓", super::i18n::t("选择", "Select")), ("Enter", super::i18n::t("连接", "Connect")), ("Tab", super::i18n::t("会话", "Sessions")), ("Esc", super::i18n::t("返回", "Back"))]
         } else {
-            &[("↑↓", "选择"), ("Enter", "打开"), ("Esc", "返回")]
+            &[("↑↓", super::i18n::t("选择", "Select")), ("Enter", super::i18n::t("打开", "Open")), ("Esc", super::i18n::t("返回", "Back"))]
         };
         let mut lx = x + 18.;
         let fy = y + h - 25.;

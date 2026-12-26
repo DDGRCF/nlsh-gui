@@ -1,4 +1,5 @@
 use super::cockpit::{point_in_rect, text_y_centered, HitRegion, HitTarget, UiState};
+use super::i18n::{self, t};
 use crate::render::{theme::*, DrawList, GlyphAtlas};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -9,11 +10,16 @@ use std::{
 };
 
 pub const THEME_ROW: usize = 0;
-pub const MODEL_ROW: usize = 6;
-pub const ROW_COUNT: usize = 7;
+pub const LANGUAGE_ROW: usize = 1;
+pub const MODEL_ROW: usize = 7;
+pub const ROW_COUNT: usize = 8;
 
 fn default_theme_id() -> String {
     "obsidian".into()
+}
+
+fn default_language() -> String {
+    "auto".into()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -21,6 +27,8 @@ fn default_theme_id() -> String {
 pub struct Appearance {
     #[serde(default = "default_theme_id")]
     pub theme: String,
+    #[serde(default = "default_language")]
+    pub language: String,
     pub terminal_font: String,
     pub interface_font: String,
     pub size: f32,
@@ -33,6 +41,7 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             theme: default_theme_id(),
+            language: default_language(),
             terminal_font: String::new(),
             interface_font: String::new(),
             size: 13.5,
@@ -80,6 +89,7 @@ impl Appearance {
     }
     pub fn apply(&self, atlas: &mut GlyphAtlas, ui: &mut UiState) {
         crate::render::theme::set_active(&self.theme);
+        i18n::set_language(&self.language);
         atlas.set_families(&self.terminal_font, &self.interface_font);
         atlas.set_font_size(self.size);
         ui.motion.enabled = self.motion;
@@ -119,9 +129,15 @@ impl Editor {
                 let next = (cur + delta).rem_euclid(len) as usize;
                 self.draft.theme = THEMES[next].id.into();
             }
-            1 | 2 => {
-                let list = &self.fonts[row - 1];
-                let value = if row == 1 {
+            LANGUAGE_ROW => {
+                let len = i18n::LANG_IDS.len() as i32;
+                let cur = i18n::lang_index(&self.draft.language) as i32;
+                let next = (cur + delta).rem_euclid(len) as usize;
+                self.draft.language = i18n::LANG_IDS[next].into();
+            }
+            2 | 3 => {
+                let list = &self.fonts[row - 2];
+                let value = if row == 2 {
                     &mut self.draft.terminal_font
                 } else {
                     &mut self.draft.interface_font
@@ -129,9 +145,9 @@ impl Editor {
                 let i = list.iter().position(|s| s == value).unwrap_or(0) as i32;
                 *value = list[(i + delta).rem_euclid(list.len() as i32) as usize].clone();
             }
-            3 => self.draft.size = (self.draft.size + delta as f32 * 0.5).clamp(10., 24.),
-            4 => self.draft.motion = !self.draft.motion,
-            5 => self.draft.collect_feedback = !self.draft.collect_feedback,
+            4 => self.draft.size = (self.draft.size + delta as f32 * 0.5).clamp(10., 24.),
+            5 => self.draft.motion = !self.draft.motion,
+            6 => self.draft.collect_feedback = !self.draft.collect_feedback,
             MODEL_ROW if !self.model_locked => {
                 if delta > 0 && self.draft.model_enabled && self.draft.model_path.is_some() {
                     self.draft.model_path = None;
@@ -150,8 +166,8 @@ pub fn render(
     hits: &mut Vec<HitRegion>,
     e: &Editor,
 ) {
-    let w = (ui.width - 24.).clamp(260., 480.);
-    let h = (ui.height - 16.).clamp(228., 452. + super::menu::FOOTER);
+    let w = (ui.width - 24.).clamp(260., 492.);
+    let h = (ui.height - 16.).clamp(242., 486. + super::menu::FOOTER);
     let x = ((ui.width - w) * 0.5).round();
     let y = ((ui.height - h) * 0.43 + ui.menu_motion.rise)
         .round()
@@ -173,7 +189,7 @@ pub fn render(
     );
     layer.push_text(
         atlas,
-        "设置",
+        t("设置", "Settings"),
         x + 18.,
         y + 13.,
         15.,
@@ -183,7 +199,7 @@ pub fn render(
         true,
         None,
     );
-    let sub = e.error.unwrap_or("");
+    let sub = e.error.map(i18n::tr).unwrap_or("");
     let sw = atlas.measure_text_width(sub, 11., false);
     layer.push_text(
         atlas,
@@ -202,25 +218,19 @@ pub fn render(
         None,
     );
     let theme_pal = &THEMES[index_of(&e.draft.theme)];
+    let theme_name = theme_pal.name.strip_suffix("（默认）").unwrap_or(theme_pal.name).to_owned();
     let values = [
-        theme_pal.name.to_owned(),
+        theme_name,
+        i18n::lang_option_label(&e.draft.language).to_owned(),
         atlas.mono_family.clone(),
         atlas.sans_family.clone(),
         format!("{:.1} px", e.draft.size),
-        if e.draft.motion {
-            "开启".into()
-        } else {
-            "关闭".into()
-        },
-        if e.draft.collect_feedback {
-            "仅本机".into()
-        } else {
-            "关闭".into()
-        },
+        t(if e.draft.motion { "开" } else { "关" }, if e.draft.motion { "On" } else { "Off" }).into(),
+        t(if e.draft.collect_feedback { "本机" } else { "关" }, if e.draft.collect_feedback { "Local" } else { "Off" }).into(),
         if e.model_locked {
             e.model_default.clone()
         } else if !e.draft.model_enabled {
-            "关闭".into()
+            t("关", "Off").into()
         } else if let Some(path) = &e.draft.model_path {
             path.file_name()
                 .unwrap_or_default()
@@ -233,16 +243,17 @@ pub fn render(
     super::menu::footer(layer, atlas, ui, hits, [x, y + h, w]);
     let h = h - super::menu::FOOTER;
     layer.push_rect(x + 14., y + 38., w - 28., 1., rgba_hex(BORDER_SUBTLE, 0.72));
-    let preview = h >= 370.;
+    let preview = h >= 390.;
     let step = (h - 94. - if preview { 42. } else { 0. }) / values.len() as f32;
     for (i, title) in [
-        "界面主题",
-        "终端字体",
-        "界面字体",
-        "终端字号",
-        "面板动画",
-        "记录指令",
-        "面板模型",
+        t("界面主题", "Theme"),
+        t("界面语言", "Language"),
+        t("终端字体", "Mono Font"),
+        t("界面字体", "UI Font"),
+        t("终端字号", "Font Size"),
+        t("面板动画", "Motion"),
+        t("指令记录", "Cmd Log"),
+        t("本地模型", "Model"),
     ]
     .iter()
     .enumerate()
@@ -287,7 +298,7 @@ pub fn render(
             None,
         );
         let mut value = values[i].clone();
-        let width = w - 166.;
+        let width = w - 188.;
         if atlas.measure_text_width(&value, 12., false) > width {
             while !value.is_empty() && atlas.measure_text_width(&value, 12., false) > width - 14. {
                 value.pop();
@@ -298,7 +309,7 @@ pub fn render(
         layer.push_text(
             atlas,
             &value,
-            x + 112. + (width - tw) * 0.5,
+            x + 132. + (width - tw) * 0.5,
             ty,
             12.,
             TEXT_PRIMARY,
@@ -307,7 +318,7 @@ pub fn render(
             false,
             None,
         );
-        for (j, (left, label)) in [(x + 80., "‹"), (x + w - 46., "›")].into_iter().enumerate() {
+        for (j, (left, label)) in [(x + 104., "‹"), (x + w - 46., "›")].into_iter().enumerate() {
             let rect = [left, top, 32., step - 2.];
             let hover = point_in_rect(ui.hover_pos, rect);
             layer.push_text(
@@ -370,9 +381,9 @@ pub fn render(
         }
     }
     for (i, (left, label)) in [
-        (x + 12., "恢复默认"),
-        (x + w - 158., "取消"),
-        (x + w - 84., "保存"),
+        (x + 12., t("恢复默认", "Defaults")),
+        (x + w - 158., t("取消", "Cancel")),
+        (x + w - 84., t("保存", "Save")),
     ]
     .into_iter()
     .enumerate()
@@ -413,7 +424,7 @@ pub fn render(
         );
         hits.push(HitRegion {
             rect,
-            target: HitTarget::Setting(14 + i),
+            target: HitTarget::Setting(16 + i),
         });
     }
 }
@@ -426,6 +437,7 @@ mod tests {
         assert_eq!(Appearance::load(&p).unwrap(), Appearance::default());
         let s = Appearance {
             theme: "tokyo-night".into(),
+            language: "en-US".into(),
             terminal_font: "Example Mono".into(),
             interface_font: "测试".into(),
             size: 15.,
@@ -450,11 +462,13 @@ fn appearance_preview_and_cancel() {
     let original = atlas.sans_family.clone();
     let mut e = Editor::new(&Appearance::default(), &atlas);
     e.step(THEME_ROW, 1);
-    e.step(2, 1);
+    e.step(LANGUAGE_ROW, 2);
     e.step(3, 1);
     e.step(4, 1);
+    e.step(5, 1);
     e.draft.apply(&mut atlas, &mut ui);
     assert_eq!(crate::render::theme::active().id, "tokyo-night");
+    assert!(i18n::is_en());
     assert_eq!(atlas.mono_font_size, 14.);
     assert!(!ui.motion.enabled);
     for (width, height) in [(360., 260.), (1200., 800.)] {
@@ -463,7 +477,7 @@ fn appearance_preview_and_cancel() {
         let mut hits = vec![];
         ui.settings = Some(e.clone());
         render(&mut DrawList::default(), &mut atlas, &ui, &mut hits, &e);
-        assert_eq!(hits.len(), 18);
+        assert_eq!(hits.len(), 20);
         for h in hits {
             let [x, y, w, h] = h.rect;
             assert!(x >= 0. && y >= 0. && x + w <= width && y + h <= height);

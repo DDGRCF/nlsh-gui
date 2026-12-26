@@ -192,6 +192,9 @@ impl CockpitApp {
                 self.ui.scale_factor = sf;
                 self.ui.width = new_size.width as f32 / sf;
                 self.ui.height = new_size.height as f32 / sf;
+                if self.ui.width >= 820.0 {
+                    self.ui.sidebar_narrow_open = false;
+                }
                 self.atlas.set_scale_factor(sf);
                 if let Some(r) = self.renderer.as_mut() {
                     r.resize(new_size.width, new_size.height, sf);
@@ -710,7 +713,7 @@ impl CockpitApp {
                             let low = c.to_ascii_lowercase();
                             if event.repeat && matches!(low.as_str(), "b" | "z" | "q") { return; }
                             if low == "q" {
-                                self.ui.sidebar_expanded = true;
+                                self.ui.set_sidebar_open(true);
                                 self.ui.help_overlay_open = false;
                                 self.telemetry.trigger_refresh(true);
                                 self.show_toast("已刷新当前 Agent 额度", 0x34D399);
@@ -718,7 +721,7 @@ impl CockpitApp {
                                 return;
                             }
                             if low == "b" {
-                                self.ui.sidebar_expanded = !self.ui.sidebar_expanded;
+                                self.ui.toggle_sidebar();
                                 if let Some(w) = &self.window { w.request_redraw(); }
                                 return;
                             }
@@ -764,7 +767,7 @@ impl CockpitApp {
                                 return;
                             }
                             "b" => {
-                                self.ui.sidebar_expanded = !self.ui.sidebar_expanded;
+                                self.ui.toggle_sidebar();
                                 if let Some(w) = &self.window { w.request_redraw(); }
                                 return;
                             }

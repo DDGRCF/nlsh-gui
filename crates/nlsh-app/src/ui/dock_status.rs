@@ -37,7 +37,7 @@ pub fn draw(
     cy: f32,
 ) -> f32 {
     let (text, color, alpha) = if ui.inferring {
-        ("处理中", ACCENT_PRIMARY, 1.)
+        (crate::ui::i18n::t("处理中", "Working"), ACCENT_PRIMARY, 1.)
     } else if let Some(result) = &ui.dock_result {
         let left = result
             .until
@@ -47,7 +47,7 @@ pub fn draw(
             return 0.;
         }
         (
-            result.label,
+            crate::ui::i18n::tr(result.label),
             result.tint,
             if ui.motion.enabled {
                 (left / 0.2).min(1.)
@@ -141,7 +141,11 @@ pub(super) fn tail(
         if ui.queued_inputs == 0 {
             return used;
         }
-        let queue = format!("排队 {}", ui.queued_inputs);
+        let queue = if crate::ui::i18n::is_en() {
+            format!("Queued {}", ui.queued_inputs)
+        } else {
+            format!("排队 {}", ui.queued_inputs)
+        };
         let w = atlas.measure_text_width(&queue, 11., false);
         if used + w + 12. > budget {
             return used;
@@ -163,44 +167,63 @@ pub(super) fn tail(
     let compact = budget < 365.;
     let mut actions = Vec::new();
     let (text, color) = match banner {
-        Banner::Blocked { .. } => ("已拦截".to_owned(), STATUS_RED),
+        Banner::Blocked { .. } => (crate::ui::i18n::t("已拦截", "Blocked").to_owned(), STATUS_RED),
         Banner::PendingFix { candidates, .. } => {
             for (i, c) in candidates.iter().take(3).enumerate() {
                 actions.push((format!("{} {}", i + 1, c), Hit::FixCandidate(i)));
             }
-            ("待修正".to_owned(), STATUS_ORANGE)
+            (crate::ui::i18n::t("待修正", "Fix").to_owned(), STATUS_ORANGE)
         }
         Banner::PendingConfirm { pane, cmd, risk } => {
-            actions.push(("Enter 确认".into(), Hit::BannerConfirm));
+            actions.push((crate::ui::i18n::t("Enter 确认", "Enter Confirm").into(), Hit::BannerConfirm));
             (format!("{pane} · {risk} · {cmd}"), STATUS_AMBER)
         }
         Banner::BusyPaneWarning {
             pane, running_proc, ..
         } => {
-            actions.push(("Enter 旁开".into(), Hit::BannerConfirm));
-            actions.push(("Ctrl+Enter 强发".into(), Hit::BannerSecondary));
-            (format!("{pane} · {running_proc} 忙碌"), STATUS_ORANGE)
+            actions.push((crate::ui::i18n::t("Enter 新开", "Enter Split").into(), Hit::BannerConfirm));
+            actions.push((crate::ui::i18n::t("Ctrl+↵ 强发", "Ctrl+↵ Send").into(), Hit::BannerSecondary));
+            let lbl = if crate::ui::i18n::is_en() {
+                format!("{pane} · {running_proc} busy")
+            } else {
+                format!("{pane} · {running_proc} 忙碌")
+            };
+            (lbl, STATUS_ORANGE)
         }
         Banner::ManualClose {
             pane,
             reason,
             ends_session,
         } => {
-            actions.push(("Enter 关闭".into(), Hit::BannerConfirm));
+            actions.push((crate::ui::i18n::t("Enter 关闭", "Enter Close").into(), Hit::BannerConfirm));
             let label = match (compact, *ends_session) {
-                (true, true) => format!("关闭 {pane} 并结束会话？"),
-                (true, false) => format!("终止 {pane} 前台任务？"),
-                _ => format!("关闭 {pane}？{reason}"),
+                (true, true) => {
+                    if crate::ui::i18n::is_en() { format!("Close {pane} & end session?") }
+                    else { format!("关闭 {pane} 并结束会话？") }
+                }
+                (true, false) => {
+                    if crate::ui::i18n::is_en() { format!("Stop {pane} task?") }
+                    else { format!("终止 {pane} 前台任务？") }
+                }
+                _ => {
+                    if crate::ui::i18n::is_en() { format!("Close {pane}? {reason}") }
+                    else { format!("关闭 {pane}？{reason}") }
+                }
             };
             (label, STATUS_AMBER)
         }
         Banner::PendingCloseConfirm { pane, running, .. } => {
-            actions.push(("Enter 关闭".into(), Hit::BannerConfirm));
-            (format!("关闭 {pane} · {running}？"), STATUS_AMBER)
+            actions.push((crate::ui::i18n::t("Enter 关闭", "Enter Close").into(), Hit::BannerConfirm));
+            let lbl = if crate::ui::i18n::is_en() {
+                format!("Close {pane} · {running}?")
+            } else {
+                format!("关闭 {pane} · {running}？")
+            };
+            (lbl, STATUS_AMBER)
         }
     };
     if !actions.is_empty() && !matches!(banner, Banner::PendingFix { .. }) {
-        actions.push(("Esc 取消".into(), Hit::BannerCancel));
+        actions.push((crate::ui::i18n::t("Esc 取消", "Esc Cancel").into(), Hit::BannerCancel));
     }
     let mut buttons = Vec::new();
     for (label, target) in &actions {

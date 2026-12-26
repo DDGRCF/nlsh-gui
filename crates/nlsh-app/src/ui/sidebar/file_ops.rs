@@ -326,9 +326,9 @@ pub fn render(
         ACCENT_PRIMARY
     };
     let (title, ok) = match d.kind {
-        Kind::Info => ("详细信息", "关闭"),
-        Kind::Trash => ("移到回收站", "确认移入"),
-        Kind::Rename => ("重命名", "确认改名"),
+        Kind::Info => (crate::ui::i18n::t("详情", "Info"), crate::ui::i18n::t("关闭", "Close")),
+        Kind::Trash => (crate::ui::i18n::t("移到回收站", "Move to Trash"), crate::ui::i18n::t("移入", "Trash")),
+        Kind::Rename => (crate::ui::i18n::t("重命名", "Rename"), crate::ui::i18n::t("改名", "Rename")),
     };
     layer.push_text(
         atlas,
@@ -343,9 +343,9 @@ pub fn render(
         Some(w - 36.),
     );
     let hint = if edit && n > 1 {
-        "{name} 原名    {n} 序号    {ext} 含点扩展名"
+        crate::ui::i18n::t("{name} 原名 · {n} 序号 · {ext} 扩展名", "{name} stem · {n} # · {ext} ext")
     } else if d.kind == Kind::Trash {
-        "包含所选文件夹内的全部内容"
+        crate::ui::i18n::t("含文件夹内全部内容", "Includes folder contents")
     } else {
         d.root.to_str().unwrap_or("")
     };
@@ -446,17 +446,17 @@ pub fn render(
     let bottom = y + h - 44.;
     let failed = !d.message.is_empty() && !d.ready();
     let note = if d.busy {
-        "处理中…"
+        crate::ui::i18n::t("处理中…", "Working…")
     } else if !d.message.is_empty() {
         &d.message
     } else if d.items.is_empty() {
-        "读取中…"
+        crate::ui::i18n::t("读取中…", "Loading…")
     } else if info {
-        "↑↓ 滚动    Esc 关闭"
+        crate::ui::i18n::t("↑↓ 滚动    Esc 关闭", "↑↓ Scroll    Esc Close")
     } else if edit {
-        "Enter 确认    Esc 取消"
+        crate::ui::i18n::t("Enter 确认    Esc 取消", "Enter Confirm    Esc Cancel")
     } else {
-        "Ctrl+Enter 确认    Esc 取消"
+        crate::ui::i18n::t("Ctrl+Enter 确认    Esc 取消", "Ctrl+Enter Confirm    Esc Cancel")
     };
     layer.push_text(
         atlas,
@@ -475,7 +475,7 @@ pub fn render(
         Some(w - if info || failed { 120. } else { 198. }),
     );
     layer.push_rect(x + 16., bottom - 10., w - 32., 1., rgba_hex(BORDER_SUBTLE, 0.72));
-    for (confirm, label, offset) in [(false, "取消", 168.), (true, ok, 90.)] {
+    for (confirm, label, offset) in [(false, crate::ui::i18n::t("取消", "Cancel"), 168.), (true, ok, 90.)] {
         if (!confirm && info) || d.busy || (confirm && !info && !d.ready()) {
             continue;
         }

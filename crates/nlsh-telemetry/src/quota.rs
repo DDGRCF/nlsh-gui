@@ -77,7 +77,9 @@ pub fn parse_claude_usage_json(raw: &[u8], plan: &str, now_ms: i64) -> Option<Qu
     let win_label = |name: &str| -> &'static str {
         match name.trim().to_ascii_lowercase().as_str() {
             "five_hour" | "5h" | "fivehour" => "5h",
-            "seven_day" | "7d" | "weekly" | "seven_day_opus" | "seven_day_sonnet" => "7d",
+            "seven_day" | "7d" | "weekly" => "7d",
+            "seven_day_opus" => "7d Opus",
+            "seven_day_sonnet" => "7d Sonnet",
             "daily" | "1d" | "24h" => "1d",
             _ => "",
         }
@@ -86,12 +88,14 @@ pub fn parse_claude_usage_json(raw: &[u8], plan: &str, now_ms: i64) -> Option<Qu
         "5h" => 0,
         "1d" => 1,
         "7d" => 2,
-        _ => 3,
+        "7d Opus" => 3,
+        "7d Sonnet" => 4,
+        _ => 5,
     };
     let win_mins = |l: &str| match l {
         "5h" => 300,
         "1d" => 1440,
-        "7d" => 7 * 1440,
+        "7d" | "7d Opus" | "7d Sonnet" => 7 * 1440,
         _ => 0,
     };
 
@@ -103,7 +107,8 @@ pub fn parse_claude_usage_json(raw: &[u8], plan: &str, now_ms: i64) -> Option<Qu
         let mut pct: Option<u8> = None;
         for key in ["utilization", "used_percent", "percent_used", "usedPercentage"] {
             if let Some(v) = entry.get(key).and_then(Value::as_f64) {
-                let scaled = if (0.0..=1.0).contains(&v) { v * 100.0 } else { v };
+                // 仅将严格小数 (0, 1) 视为比例值，避免把 1.0% 误放大为 100%。
+                let scaled = if v > 0.0 && v < 1.0 { v * 100.0 } else { v };
                 pct = Some(round_pct(scaled));
                 break;
             }
@@ -291,11 +296,13 @@ pub fn parse_agy_usage_json(raw: &[u8], active_model: &str, now_ms: i64) -> Opti
                     2,
                 )
             };
-            let rem = b
+            let Some(rem) = b
                 .get("remaining_fraction")
                 .and_then(Value::as_f64)
-                .unwrap_or(0.0)
-                .clamp(0.0, 1.0);
+                .map(|v| v.clamp(0.0, 1.0))
+            else {
+                continue;
+            };
             let resets = b
                 .get("reset_time")
                 .and_then(Value::as_str)
@@ -342,7 +349,12 @@ pub fn parse_agy_usage_json(raw: &[u8], active_model: &str, now_ms: i64) -> Opti
     Some(info)
 }
 
-pub fn parse_omp_usage_json(raw: &[u8], active_model: &str, now_ms: i64) -> Option<QuotaInfo> {
+pub fn parse_omp_usage_json(
+    raw: &[u8],
+    active_provider: &str,
+    active_model: &str,
+    now_ms: i64,
+) -> Option<QuotaInfo> {
     if raw.is_empty() {
         return None;
     }
@@ -351,6 +363,7 @@ pub fn parse_omp_usage_json(raw: &[u8], active_model: &str, now_ms: i64) -> Opti
     if reports.is_empty() {
         return None;
     }
+    let active_prov_low = active_provider.trim().to_ascii_lowercase();
     let active_prefix = active_model
         .split('/')
         .next()
@@ -366,7 +379,12 @@ pub fn parse_omp_usage_json(raw: &[u8], active_model: &str, now_ms: i64) -> Opti
             .unwrap_or("")
             .trim()
             .to_string();
-        let preferred = !active_prefix.is_empty() && provider.to_ascii_lowercase() == active_prefix;
+        let prov_low = provider.to_ascii_lowercase();
+        let preferred = (!active_prov_low.is_empty()
+            && (prov_low == active_prov_low
+                || prov_low.contains(&active_prov_low)
+                || active_prov_low.contains(&prov_low)))
+            || (!active_prefix.is_empty() && prov_low == active_prefix);
         let plan = rep
             .get("plan")
             .and_then(Value::as_str)
@@ -473,9 +491,35 @@ pub fn parse_opencode_usage_json(raw: &[u8], now_ms: i64) -> Option<QuotaInfo> {
     })
 }
 
-// ---------------------------------------------------------------------------
-// 实时采集实现（带单飞去重 & TTL & 失败退避的 QuotaCache）
-// ---------------------------------------------------------------------------
+/// 当本机未安装 `omp` 或其无报告时，按 Pi 当前会话的 `provider` 复用已探测到的订阅渠道额度。
+pub fn map_pi_provider_quota(
+    pi_provider: &str,
+    quotas: &HashMap<AgentKind, QuotaInfo>,
+) -> Option<QuotaInfo> {
+    let p = pi_provider.trim().to_ascii_lowercase();
+    if p.is_empty() {
+        return None;
+    }
+    let target = if p.contains("anthropic") || p.contains("claude") {
+        AgentKind::Claude
+    } else if p.contains("codex") || p == "openai" || p.starts_with("openai-") {
+        AgentKind::Codex
+    } else if p.contains("opencode") {
+        AgentKind::OpenCode
+    } else if p.contains("gemini") || p.contains("antigravity") || p == "agy" || p == "google" {
+        AgentKind::Agy
+    } else {
+        return None;
+    };
+    let mut info = quotas.get(&target)?.clone();
+    info.provider = AgentKind::Pi;
+    if info.plan.is_empty() {
+        info.plan = target.display_name().to_string();
+    } else {
+        info.plan = format!("{} · {}", target.display_name(), info.plan);
+    }
+    Some(info)
+}
 
 #[derive(Default)]
 struct ChannelState {
@@ -546,25 +590,31 @@ impl QuotaCache {
     }
 }
 
-fn collect_jsonl(dir: &Path, out: &mut Vec<(PathBuf, SystemTime)>, max_files: usize) {
+fn collect_jsonl_newest_first(dir: &Path, out: &mut Vec<(PathBuf, SystemTime)>, max_files: usize) {
     if out.len() >= max_files {
         return;
     }
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
+    let mut subdirs = Vec::new();
     for e in rd.flatten() {
-        if out.len() >= max_files {
-            break;
-        }
         let p = e.path();
         if p.is_dir() {
-            collect_jsonl(&p, out, max_files);
+            subdirs.push(p);
         } else if p.extension().and_then(|x| x.to_str()) == Some("jsonl") {
             if let Ok(m) = e.metadata().and_then(|m| m.modified()) {
                 out.push((p, m));
             }
         }
+    }
+    // Codex 会话按 YYYY/MM/DD 分目录，逆序遍历可优先命中最新 rollout 文件，避免被历史文件截断。
+    subdirs.sort_by(|a, b| b.file_name().cmp(&a.file_name()));
+    for sub in subdirs {
+        if out.len() >= max_files {
+            break;
+        }
+        collect_jsonl_newest_first(&sub, out, max_files);
     }
 }
 
@@ -574,9 +624,9 @@ pub fn fetch_codex_quota_blocking(home: &Path) -> Option<QuotaInfo> {
         return None;
     }
     let mut files = Vec::new();
-    collect_jsonl(&root, &mut files, 200);
+    collect_jsonl_newest_first(&root, &mut files, 1000);
     files.sort_by_key(|(_, m)| std::cmp::Reverse(*m));
-    files.truncate(3);
+    files.truncate(5);
     for (p, m) in files {
         let m_ms = m
             .duration_since(UNIX_EPOCH)
@@ -651,22 +701,27 @@ pub fn fetch_claude_quota_blocking(home: &Path, now_ms: i64) -> Option<QuotaInfo
             if let Some(ei) = body.get("expires_in").and_then(Value::as_i64) {
                 map.insert("expiresAt".into(), Value::Number((now_ms + ei * 1000).into()));
             }
-            // 原子 0600 写回
+            // 原子 0600 写回（使用进程唯一临时名并 sync，防止多实例并发写入踩踏）
             if let Ok(bytes) = serde_json::to_vec_pretty(&root) {
-                let tmp = cred_path.with_extension("json.tmp");
+                let tmp = cred_path.with_extension(format!("json.{}.{}.tmp", std::process::id(), now_ms));
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::OpenOptionsExt;
                     if let Ok(mut f) = std::fs::OpenOptions::new()
-                        .create(true)
+                        .create_new(true)
                         .write(true)
-                        .truncate(true)
                         .mode(0o600)
                         .open(&tmp)
                     {
                         use std::io::Write;
-                        if f.write_all(&bytes).is_ok() {
-                            let _ = std::fs::rename(&tmp, &cred_path);
+                        let ok = f.write_all(&bytes).and_then(|_| f.sync_all()).is_ok();
+                        drop(f);
+                        if ok {
+                            if std::fs::rename(&tmp, &cred_path).is_err() {
+                                let _ = std::fs::remove_file(&tmp);
+                            }
+                        } else {
+                            let _ = std::fs::remove_file(&tmp);
                         }
                     }
                 }
@@ -708,7 +763,7 @@ pub fn fetch_agy_quota_blocking(active_model: &str, now_ms: i64) -> Option<Quota
         .stderr(std::process::Stdio::null())
         .spawn()
         .ok()?;
-    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    let deadline = std::time::Instant::now() + Duration::from_secs(12);
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
@@ -731,7 +786,11 @@ pub fn fetch_agy_quota_blocking(active_model: &str, now_ms: i64) -> Option<Quota
     }
 }
 
-pub fn fetch_omp_quota_blocking(active_model: &str, now_ms: i64) -> Option<QuotaInfo> {
+pub fn fetch_omp_quota_blocking(
+    active_provider: &str,
+    active_model: &str,
+    now_ms: i64,
+) -> Option<QuotaInfo> {
     let mut child = std::process::Command::new("omp")
         .args(["usage", "--json"])
         .stdout(std::process::Stdio::piped())
@@ -746,7 +805,7 @@ pub fn fetch_omp_quota_blocking(active_model: &str, now_ms: i64) -> Option<Quota
                     return None;
                 }
                 let out = child.wait_with_output().ok()?;
-                return parse_omp_usage_json(&out.stdout, active_model, now_ms);
+                return parse_omp_usage_json(&out.stdout, active_provider, active_model, now_ms);
             }
             Ok(None) => {
                 if std::time::Instant::now() >= deadline {
@@ -761,8 +820,24 @@ pub fn fetch_omp_quota_blocking(active_model: &str, now_ms: i64) -> Option<Quota
     }
 }
 
+pub fn opencode_auth_path(home: &Path) -> PathBuf {
+    if let Ok(explicit) = std::env::var("OPENCODE_DATA") {
+        let p = explicit.trim();
+        if !p.is_empty() {
+            return PathBuf::from(p).join("auth.json");
+        }
+    }
+    if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
+        let p = xdg.trim();
+        if !p.is_empty() {
+            return PathBuf::from(p).join("opencode/auth.json");
+        }
+    }
+    home.join(".local/share/opencode/auth.json")
+}
+
 pub fn fetch_opencode_quota_blocking(home: &Path, now_ms: i64) -> Option<QuotaInfo> {
-    let auth_path = home.join(".local/share/opencode/auth.json");
+    let auth_path = opencode_auth_path(home);
     let raw = std::fs::read_to_string(auth_path).ok()?;
     let parsed: Value = serde_json::from_str(&raw).ok()?;
     let key = parsed
@@ -833,5 +908,69 @@ mod tests {
         .unwrap();
         assert_eq!(oc.windows[0].label, "30d");
         assert_eq!(oc.windows[0].used_percent, 12);
+
+        // Claude 区分 7d / 7d Opus / 7d Sonnet，且 1.0 不被误放大为 100%
+        let cl_multi = parse_claude_usage_json(
+            br#"{"five_hour":{"utilization":1.0},"seven_day":{"utilization":30.0},"seven_day_opus":{"utilization":18.0},"seven_day_sonnet":{"utilization":0.42}}"#,
+            "max",
+            1000,
+        )
+        .unwrap();
+        assert_eq!(cl_multi.windows[0].label, "5h");
+        assert_eq!(cl_multi.windows[0].used_percent, 1);
+        assert_eq!(cl_multi.windows[1].label, "7d");
+        assert_eq!(cl_multi.windows[2].label, "7d Opus");
+        assert_eq!(cl_multi.windows[3].label, "7d Sonnet");
+        assert_eq!(cl_multi.windows[3].used_percent, 42);
+
+        // AGY 缺失 remaining_fraction 时跳过，避免假报警 100%
+        let ag_skip = parse_agy_usage_json(
+            br#"{"command":{"data":{"groups":[{"name":"Gemini Pro","buckets":[{"id":"missing","window":"5h"},{"id":"ok","window":"7d","remaining_fraction":0.7}]}]}}}"#,
+            "gemini-2.5-pro",
+            1000,
+        )
+        .unwrap();
+        assert_eq!(ag_skip.windows.len(), 1);
+        assert_eq!(ag_skip.windows[0].label, "Gemini 7d");
+        assert_eq!(ag_skip.windows[0].used_percent, 30);
+
+        // Pi (omp) 优先匹配 active_provider
+        let omp = parse_omp_usage_json(
+            br#"{"reports":[{"provider":"openai-codex","plan":"plus","limits":[{"label":"5h","usedPercent":20.0}]},{"provider":"anthropic","plan":"max","limits":[{"label":"5h","usedPercent":55.0}]}]}"#,
+            "anthropic",
+            "claude-sonnet-4",
+            1000,
+        )
+        .unwrap();
+        assert_eq!(omp.plan, "max");
+        assert_eq!(omp.windows[0].label, "anthropic 5h");
+        assert_eq!(omp.windows[0].used_percent, 55);
+
+        // 无 omp 时按 Pi provider 关联已有渠道额度
+        let mut qmap = HashMap::new();
+        qmap.insert(AgentKind::Claude, cl);
+        let mapped = map_pi_provider_quota("anthropic", &qmap).unwrap();
+        assert_eq!(mapped.provider, AgentKind::Pi);
+        assert_eq!(mapped.windows[0].used_percent, 45);
+        assert!(mapped.plan.contains("max"));
+        assert!(map_pi_provider_quota("local-ollama", &qmap).is_none());
+    }
+
+    #[test]
+    fn codex_collect_prefers_newest_date_dirs_past_200_files() {
+        let root = std::env::temp_dir().join(format!("nlsh-codex-q-{}", unix_ms_now()));
+        let old_dir = root.join("2025/01/01");
+        let new_dir = root.join("2026/12/24");
+        std::fs::create_dir_all(&old_dir).unwrap();
+        std::fs::create_dir_all(&new_dir).unwrap();
+        for i in 0..220 {
+            std::fs::write(old_dir.join(format!("rollout-{i:03}.jsonl")), "").unwrap();
+        }
+        let newest = new_dir.join("rollout-latest.jsonl");
+        std::fs::write(&newest, "{}").unwrap();
+        let mut files = Vec::new();
+        collect_jsonl_newest_first(&root, &mut files, 1000);
+        assert!(files.iter().any(|(p, _)| p == &newest));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

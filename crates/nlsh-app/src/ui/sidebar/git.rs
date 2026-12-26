@@ -356,7 +356,7 @@ pub fn render(
     let bottom = y + h - crate::ui::menu::FOOTER - if status {36.}else{6.};
     if status {
     layer.push_rect(x, bottom, w, 1., rgba_hex(BORDER_STRONG, 1.));
-    let help = "更新暂存区…";
+    let help = crate::ui::i18n::t("更新中…", "Updating…");
     layer.push_text(
         atlas,
         p.error.as_deref().unwrap_or(help),
@@ -376,6 +376,7 @@ pub fn render(
     }
     if !p.full {
         let title = match s {
+            Some(s) if crate::ui::i18n::is_en() => format!("Git   /   {}    ·    {} files", s.branch, s.count),
             Some(s) => format!("Git   /   {}    ·    {} 个文件", s.branch, s.count),
             None => "Git".into(),
         };
@@ -402,7 +403,7 @@ pub fn render(
             rgba_hex(BORDER_SUBTLE, 0.9),
         );
         let query = if p.query.is_empty() {
-            "搜索修改文件…".into()
+            crate::ui::i18n::t("筛选文件…", "Filter files…").into()
         } else {
             format!("{}│", p.query)
         };
@@ -424,9 +425,9 @@ pub fn render(
         );
         if p.indices.is_empty() {
             let msg = match s {
-                None => "未找到 Git 仓库或状态不可用",
-                Some(s) if s.count == 0 => "工作区干净",
-                _ => "没有匹配的文件",
+                None => crate::ui::i18n::t("非 Git 仓库", "No Git repo"),
+                Some(s) if s.count == 0 => crate::ui::i18n::t("工作区干净", "Clean"),
+                _ => crate::ui::i18n::t("无匹配", "No matches"),
             };
             layer.push_text(
                 atlas,
@@ -497,7 +498,7 @@ pub fn render(
                 );
                 layer.push_text(
                     atlas,
-                    GROUPS[r.group],
+                    crate::ui::i18n::tr(GROUPS[r.group]),
                     x + left - 54.,
                     top + 9.,
                     11.,
@@ -527,7 +528,7 @@ pub fn render(
         layer.push_rect(dx, y + 1., 1., (bottom - y - 1.).max(0.), rgba_hex(BORDER_SUBTLE, 0.95));
     }
     let Some((_, r)) = p.target(s) else { return };
-    let title = format!("{}   /   {}", GROUPS[r.group], r.path.display());
+    let title = format!("{}   /   {}", crate::ui::i18n::tr(GROUPS[r.group]), r.path.display());
     layer.push_text(
         atlas,
         &title,
@@ -543,7 +544,7 @@ pub fn render(
     let visible = p.preview_rows(ui.height,ui.git_busy);
     let start = p.scroll.min(p.lines.len().saturating_sub(visible));
     let pos = if p.lines.is_empty() {
-        "读取中…".into()
+        crate::ui::i18n::t("读取中…", "Loading…").into()
     } else {
         format!("{}/{}", start + 1, p.lines.len())
     };

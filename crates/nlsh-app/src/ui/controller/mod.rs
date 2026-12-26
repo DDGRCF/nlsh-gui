@@ -30,7 +30,7 @@ use crate::ui::cockpit::{
     compute_workspace_rect, render_cockpit, AgentLaunchPlacement, HitRegion, HitTarget,
     InlineBanner, LiveRouteHint, PaneSelection, UiState,
 };
-use crate::ui::sidebar::{ShellSidebarData, collect_tree, estimate_single_agent_quota_h};
+use crate::ui::sidebar::{collect_tree, ShellSidebarData};
 use anyhow::Result;
 use nlsh_brain::{build_env_prefix, BrainHandle};
 use nlsh_core::{

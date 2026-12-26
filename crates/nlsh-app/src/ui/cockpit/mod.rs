@@ -143,6 +143,8 @@ pub struct HitRegion {
     pub target: HitTarget,
 }
 
+pub(super) const SIDEBAR_AUTO_COLLAPSE_W: f32 = 820.0;
+
 #[derive(Debug, Clone)]
 pub struct UiState {
     pub runs: super::controller::runner::State,
@@ -191,6 +193,7 @@ pub struct UiState {
     pub hover_pos: Option<(f32, f32)>,
     pub ascii_icons: bool,
     pub sidebar_expanded: bool,
+    pub sidebar_narrow_open: bool,
     pub shell_sidebar: ShellSidebarData,
     pub explorer: super::sidebar::explorer::Explorer,
     pub sidebar_scroll: usize,
@@ -201,8 +204,37 @@ pub struct UiState {
 }
 
 impl UiState {
+    pub(super) fn sidebar_is_open(&self) -> bool {
+        self.explorer.active
+            || if self.width < SIDEBAR_AUTO_COLLAPSE_W {
+                self.sidebar_narrow_open
+            } else {
+                self.sidebar_expanded
+            }
+    }
+
+    pub(crate) fn toggle_sidebar(&mut self) {
+        if self.width < SIDEBAR_AUTO_COLLAPSE_W {
+            self.sidebar_narrow_open = !self.sidebar_narrow_open;
+        } else {
+            self.sidebar_expanded = !self.sidebar_expanded;
+            self.sidebar_narrow_open = false;
+        }
+    }
+
+    pub(crate) fn set_sidebar_open(&mut self, open: bool) {
+        if self.width < SIDEBAR_AUTO_COLLAPSE_W {
+            self.sidebar_narrow_open = open;
+        } else {
+            self.sidebar_expanded = open;
+            if !open {
+                self.sidebar_narrow_open = false;
+            }
+        }
+    }
+
     pub(super) fn sidebar_target(&self) -> f32 {
-        if self.explorer.active || (self.sidebar_expanded && self.width >= 640.) {
+        if self.sidebar_is_open() {
             self.sidebar_limit()
         } else {
             SIDEBAR_SQUASHED_W
@@ -291,6 +323,7 @@ impl Default for UiState {
             hover_pos: None,
             ascii_icons: false,
             sidebar_expanded: true,
+            sidebar_narrow_open: false,
             shell_sidebar: ShellSidebarData::default(),
             explorer: Default::default(),
             sidebar_scroll: 0,
@@ -841,11 +874,7 @@ pub fn render_cockpit(
 
         if let Some(r) = rec {
             if r.activity != AgentActivity::Idle || pw >= 300.0 {
-                let status_s = match r.activity {
-                    AgentActivity::Idle if agent.is_agent() => "待输入",
-                    AgentActivity::Error if agent == AgentKind::Shell => "命令失败",
-                    _ => r.activity.zh_label(),
-                };
+                let status_s = crate::ui::i18n::activity_label(r.activity, agent);
                 let sw = atlas.measure_text_width(status_s, 11.0, false);
                 let dot_sz = 5.0;
                 let dot_gap = 6.0;
@@ -998,7 +1027,7 @@ pub fn render_cockpit(
                 let x = body_x + (vis_w - 66.) * 0.5;
                 let y = body_y + vis_h * 0.5;
                 layer.push_rounded_rect(x, y-3., 6., 6., 3., rgba_hex(ACCENT_PRIMARY, alpha), 0., [0.;4]);
-                layer.push_text(atlas, "启动中…", x+14., text_y_centered(y-12.,24.,12.),
+                layer.push_text(atlas, crate::ui::i18n::t("启动中…", "Starting…"), x+14., text_y_centered(y-12.,24.,12.),
                     12., TEXT_SECONDARY, alpha, false, false, None);
             }
         } else if let Some(grid) = grids.get(&pane_id) {
@@ -1022,7 +1051,11 @@ pub fn render_cockpit(
 
             // 历史滚屏回底悬浮胶囊
             if grid.display_offset > 0 {
-                let pill = format!("↓ 回到底部 (+{})", grid.display_offset);
+                let pill = if crate::ui::i18n::is_en() {
+                    format!("↓ Bottom (+{})", grid.display_offset)
+                } else {
+                    format!("↓ 回到底部 (+{})", grid.display_offset)
+                };
                 let pw_btn = atlas.measure_text_width(&pill, 11.0, false) + 18.0;
                 let pr = [
                     (px + pw - pw_btn - 14.0).max(px + 8.0),
@@ -1031,24 +1064,26 @@ pub fn render_cockpit(
                     22.0,
                 ];
                 let hov = point_in_rect(ui.hover_pos, pr);
-                layer.push_shadow(pr[0], pr[1], pr[2], pr[3], 6.0, 6.0, rgba_hex(0x000000, 0.45 * appear_t));
-                layer.push_rounded_rect(
+                layer.push_drop_shadow(pr[0], pr[1], pr[2], pr[3], 7.0, 12.0, 4.0, rgba_hex(0x000000, 0.45 * appear_t));
+                layer.push_gradient_rect(
                     pr[0],
                     pr[1],
                     pr[2],
                     pr[3],
-                    6.0,
-                    rgba_hex(if hov { BG_HOVER } else { BG_L3 }, 0.96 * appear_t),
-                    1.0,
-                    rgba_hex(ACCENT_SPAWN, 0.85 * appear_t),
+                    7.0,
+                    rgba_hex(if hov { BG_HOVER } else { BG_L3 }, 0.97 * appear_t),
+                    rgba_hex(if hov { BG_L3 } else { BG_L2 }, 0.97 * appear_t),
+                    0.85,
+                    rgba_hex(ACCENT_PRIMARY, if hov { 0.85 } else { 0.55 } * appear_t),
+                    0.07 * appear_t,
                 );
                 layer.push_text(
                     atlas,
                     &pill,
                     pr[0] + 9.0,
-                    pr[1] + 4.0,
+                    text_y_centered(pr[1], pr[3], 11.0),
                     11.0,
-                    ACCENT_SPAWN,
+                    ACCENT_PRIMARY,
                     appear_t,
                     false,
                     true,
@@ -1096,8 +1131,8 @@ pub fn render_cockpit(
         let layer = draw.add_layer(None);
         let agent = registry.get(layout.focused).map(|r| r.agent).unwrap_or(AgentKind::Shell);
         let label = format!("{}   {}", layout.focused.0, friendly_agent_name(agent));
-        layer.push_shadow(x, y, w, h, 8., 8., rgba_hex(0, 0.35));
-        layer.push_rounded_rect(x, y, w, h, 8., rgba_hex(BG_L3, 1.), 1., rgba_hex(0x58A6FF, 0.85));
+        layer.push_drop_shadow(x, y, w, h, 9., 18., 8., rgba_hex(0, 0.48));
+        layer.push_gradient_rect(x, y, w, h, 9., rgba_hex(BG_L3, 0.98), rgba_hex(BG_L2, 0.98), 1., rgba_hex(ACCENT_PRIMARY, 0.78), 0.08);
         layer.push_text(atlas, &label, x + 14., text_y_centered(y, h, 12.), 12.,
             TEXT_PRIMARY, 1., false, true, Some((w - 24.).max(1.)));
     } else if !ui.motion.enabled || !ui.motion.moving_edges {
@@ -1115,22 +1150,18 @@ pub fn render_cockpit(
             if ui.dragging_divider || (!over_float && point_in_rect(ui.hover_pos, div_r)) {
                 match div.axis {
                     Axis::Vertical => {
-                        div_layer.push_rect(
-                            div_r[0] + (PANE_GAP - 2.0) * 0.5,
-                            sy + 8.0,
-                            2.0,
-                            (sh - 16.0).max(8.0),
-                            rgba_hex(ACCENT_SPAWN, 0.72),
-                        );
+                        let handle_h = ((sh - 24.0) * 0.42).clamp(28.0, 120.0).min((sh - 8.0).max(8.0));
+                        let hy = sy + (sh - handle_h) * 0.5;
+                        let hx = div_r[0] + (PANE_GAP - 3.0) * 0.5;
+                        div_layer.push_shadow(hx, hy, 3.0, handle_h, 1.5, 4.0, rgba_hex(ACCENT_PRIMARY, 0.32));
+                        div_layer.push_rounded_rect(hx, hy, 3.0, handle_h, 1.5, rgba_hex(ACCENT_PRIMARY, 0.88), 0.0, [0.0; 4]);
                     }
                     Axis::Horizontal => {
-                        div_layer.push_rect(
-                            sx + 8.0,
-                            div_r[1] + (PANE_GAP - 2.0) * 0.5,
-                            (sw - 16.0).max(8.0),
-                            2.0,
-                            rgba_hex(ACCENT_SPAWN, 0.72),
-                        );
+                        let handle_w = ((sw - 24.0) * 0.42).clamp(28.0, 120.0).min((sw - 8.0).max(8.0));
+                        let hx = sx + (sw - handle_w) * 0.5;
+                        let hy = div_r[1] + (PANE_GAP - 3.0) * 0.5;
+                        div_layer.push_shadow(hx, hy, handle_w, 3.0, 1.5, 4.0, rgba_hex(ACCENT_PRIMARY, 0.32));
+                        div_layer.push_rounded_rect(hx, hy, handle_w, 3.0, 1.5, rgba_hex(ACCENT_PRIMARY, 0.88), 0.0, [0.0; 4]);
                     }
                 }
             }

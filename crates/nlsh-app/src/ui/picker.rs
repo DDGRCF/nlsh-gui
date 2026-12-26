@@ -168,8 +168,9 @@ pub(super) fn render(
         0.08,
     );
     let title = match picker.agent {
+        Some(agent) if super::i18n::is_en() => format!("Select {} pane", friendly_agent_name(agent)),
         Some(agent) => format!("选择 {} 面板", friendly_agent_name(agent)),
-        None => "切换面板".to_owned(),
+        None => super::i18n::t("切换面板", "Switch Pane").to_owned(),
     };
     let counter = if rows.len()==1 && picker.digits.is_empty(){String::new()} else if selected.is_none() && picker.digits.is_empty() {
         format!("— / {}", rows.len())
@@ -308,7 +309,11 @@ pub(super) fn render(
         if layout.hidden.contains(&rec.id) || layout.floating.active(rec.id) {
             layer.push_text(
                 atlas,
-                if layout.hidden.contains(&rec.id)||layout.floating.concealed {"已隐藏"}else{"悬浮"},
+                if layout.hidden.contains(&rec.id)||layout.floating.concealed {
+                    super::i18n::t("已隐藏", "Hidden")
+                } else {
+                    super::i18n::t("悬浮", "Float")
+                },
                 right - 37.,
                 text_y_centered(top, 38., 11.),
                 11.,
@@ -323,7 +328,7 @@ pub(super) fn render(
         if rows.len()>1 && rec.id == layout.focused {
             layer.push_text(
                 atlas,
-                "当前",
+                super::i18n::t("当前", "Active"),
                 right - 24.0,
                 text_y_centered(top, 38.0, 11.0),
                 11.0,
@@ -358,7 +363,11 @@ pub(super) fn render(
     if selected.is_some(){return;}
     layer.push_text(
         atlas,
-        if picker.digits.is_empty() { "面板已关闭，请重新选择" } else { "请输入完整面板编号" },
+        if picker.digits.is_empty() {
+            super::i18n::t("面板已关闭，请重新选择", "Pane closed, select another")
+        } else {
+            super::i18n::t("请输入完整面板编号", "Enter full pane number")
+        },
         x + 18.0,
         y + height - super::menu::FOOTER - 27.0,
         11.0,

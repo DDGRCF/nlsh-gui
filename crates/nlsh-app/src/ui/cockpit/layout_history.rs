@@ -136,15 +136,19 @@ pub(super) fn render(
             return;
         };
         let text = match tip {
-            Tip::Lock if ui.locked_panes.contains(&layout.focused) => "解锁快捷键    Alt+M".into(),
-            Tip::Lock => "锁定快捷键    Alt+M".into(),
-            Tip::New => "新建面板    Alt+A".into(),
-            Tip::Settings => "设置    Ctrl+,".into(),
+            Tip::Lock if ui.locked_panes.contains(&layout.focused) => crate::ui::i18n::t("解锁快捷键    Alt+M", "Unlock keys    Alt+M").into(),
+            Tip::Lock => crate::ui::i18n::t("锁定快捷键    Alt+M", "Lock keys    Alt+M").into(),
+            Tip::New => crate::ui::i18n::t("新建面板    Alt+A", "New pane    Alt+A").into(),
+            Tip::Settings => crate::ui::i18n::t("设置    Ctrl+,", "Settings    Ctrl+,").into(),
             Tip::Notices if ui.notices.count() > 0 => {
-                format!("{} 条未读通知    Alt+N", ui.notices.count())
+                if crate::ui::i18n::is_en() {
+                    format!("{} unread notices    Alt+N", ui.notices.count())
+                } else {
+                    format!("{} 条未读通知    Alt+N", ui.notices.count())
+                }
             }
-            Tip::Notices if ui.notices.muted => "通知 · 免打扰    Alt+N".into(),
-            Tip::Notices => "通知    Alt+N".into(),
+            Tip::Notices if ui.notices.muted => crate::ui::i18n::t("通知 · 免打扰    Alt+N", "Notices · Muted    Alt+N").into(),
+            Tip::Notices => crate::ui::i18n::t("通知    Alt+N", "Notices    Alt+N").into(),
             Tip::History(_) => unreachable!(),
         };
         let w = atlas.measure_text_width(&text, 11.5, false) + 22.;
@@ -192,7 +196,13 @@ pub(super) fn render(
     };
     let Some(label) = action else { return };
     let title = if redo {
-        format!("重做{label}    Alt+Shift+U")
+        if crate::ui::i18n::is_en() {
+            format!("Redo {}    Alt+Shift+U", crate::ui::i18n::tr(label))
+        } else {
+            format!("重做{label}    Alt+Shift+U")
+        }
+    } else if crate::ui::i18n::is_en() {
+        format!("Undo {}    Alt+U", crate::ui::i18n::tr(label))
     } else {
         format!("撤销{label}    Alt+U")
     };

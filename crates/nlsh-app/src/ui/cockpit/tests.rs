@@ -532,3 +532,118 @@ fn pinned_run_returns_focus_and_preserves_preference_on_short_windows() {
     ui.runs.open=false;
     assert_eq!(ui.run_height(),0.);
 }
+
+#[test]
+fn sidebar_auto_collapses_on_narrow_windows_and_handoff_renders() {
+    let mut ui = UiState {
+        width: 1280.,
+        height: 800.,
+        sidebar_expanded: true,
+        shell_sidebar: crate::ui::sidebar::collect_shell_sidebar_data(std::path::Path::new(".")),
+        ..Default::default()
+    };
+    assert!(ui.sidebar_is_open());
+    assert_eq!(ui.sidebar_target(), SIDEBAR_EXPANDED_W);
+
+    // 拉窄到 720px：自动收缩，但保留宽屏展开偏好
+    ui.width = 720.;
+    assert!(!ui.sidebar_is_open());
+    assert_eq!(ui.sidebar_target(), SIDEBAR_SQUASHED_W);
+    assert!(ui.sidebar_expanded);
+
+    // 窄屏下用户主动展开，不影响宽屏偏好
+    ui.toggle_sidebar();
+    assert!(ui.sidebar_is_open());
+    ui.toggle_sidebar();
+    assert!(!ui.sidebar_is_open());
+    ui.width = 1024.;
+    assert!(ui.sidebar_is_open());
+
+    // 验证新版 Agent 交接界面渲染（宽屏与窄屏均正常）
+    let mut atlas = GlyphAtlas::new(13.5);
+    let mut layout = LayoutTree::new();
+    let p2 = layout.apply_spawn(nlsh_core::SpawnLayout::Split, Some(nlsh_core::Dir::Right), None, Some(PaneId(1)));
+    let _ = layout.apply_ui(p2, nlsh_core::UiOp::Focus, None, None, None, None);
+    let mut registry = PaneRegistry::new();
+    let mut r1 = nlsh_layout::PaneRecord::new(PaneId(1), ".".into());
+    r1.agent = AgentKind::Shell;
+    registry.insert(r1);
+    let mut r2 = nlsh_layout::PaneRecord::new(p2, ".".into());
+    r2.agent = AgentKind::Claude;
+    r2.session_title = Some("排查登录鉴权报错".into());
+    registry.insert(r2);
+
+    let mut editor = crate::ui::project_ui::Editor::new(Some(p2), "请继续修复鉴权中间件并补单测".into());
+    editor.replace = false;
+    editor.handoff = Some(crate::ui::project_ui::Handoff {
+        binding: nlsh_telemetry::AgentProcessBinding {
+            agent: Some(AgentKind::Claude),
+            ..Default::default()
+        },
+        source: serde_json::from_value(serde_json::json!({
+            "agent": "claude",
+            "session_id": "sess_8f42a9c1b03d",
+            "path": "/tmp/mock-session.jsonl",
+            "dev": 0,
+            "ino": 0,
+            "end": 0,
+            "database": false
+        })).unwrap(),
+        inherited: 1,
+        target: AgentKind::Codex,
+        project: "nlsh-gui".into(),
+        scroll: 0,
+    });
+
+    for (w, h) in [(1280., 800.), (390., 520.)] {
+        ui.width = w;
+        ui.height = h;
+        ui.sync_sidebar_width();
+        ui.projects.editor = Some(editor.clone());
+        let out = render_cockpit(&mut atlas, &layout, &registry, &HashMap::new(), &TelemetrySnapshot::default(), &ui, 1000);
+        assert!(!out.draw_list.layers.is_empty());
+    }
+
+    if let Ok(dir) = std::env::var("NLSH_UX_PREVIEW_DIR") {
+        let out_dir = std::path::Path::new(&dir);
+        let _ = std::fs::create_dir_all(out_dir);
+        let clear = crate::render::theme::rgba_hex(crate::render::theme::BG_L0, 1.0);
+        let clear_rgb = [clear[0] as f64, clear[1] as f64, clear[2] as f64];
+
+        // 1. 窄屏 720x560 自动收缩侧栏
+        let mut narrow_ui = UiState {
+            width: 720.,
+            height: 560.,
+            sidebar_expanded: true,
+            shell_sidebar: crate::ui::sidebar::collect_shell_sidebar_data(std::path::Path::new(".")),
+            ..Default::default()
+        };
+        narrow_ui.sync_sidebar_width();
+        let out_n = render_cockpit(&mut atlas, &layout, &registry, &HashMap::new(), &TelemetrySnapshot::default(), &narrow_ui, 1000);
+        let (nw, nh, nrgba) = crate::render::render_offscreen_rgba(720, 560, 2.0, &mut atlas, &out_n.draw_list, clear_rgb).unwrap();
+        crate::render::save_rgba_png(&out_dir.join("narrow-auto-collapse.png"), nw, nh, &nrgba).unwrap();
+
+        // 2. 新版 Agent 交接弹窗三态（紧凑 1 行 / 5 行撑高 / 10 行上限滚动）
+        let mut ho_ui = UiState {
+            width: 1120.,
+            height: 700.,
+            sidebar_expanded: true,
+            shell_sidebar: crate::ui::sidebar::collect_shell_sidebar_data(std::path::Path::new(".")),
+            ..Default::default()
+        };
+        ho_ui.sync_sidebar_width();
+        let samples = [
+            ("handoff-compact.png", "请继续修复鉴权中间件并补单测".to_string()),
+            ("handoff-grown.png", "背景：login 中间件在空 token 时绕过校验。\n目标：1. 补齐边界判断\n2. 保持已有错误码不变\n3. 补充回归测试\n完成后直接总结改动。".to_string()),
+            ("handoff-scroll.png", (1..=10).map(|i| format!("第 {i} 行：检查鉴权流程、边界条件与回归测试用例")).collect::<Vec<_>>().join("\n")),
+        ];
+        for (fname, sample_text) in samples {
+            let mut ed = editor.clone();
+            ed.text = sample_text;
+            ho_ui.projects.editor = Some(ed);
+            let out_h = render_cockpit(&mut atlas, &layout, &registry, &HashMap::new(), &TelemetrySnapshot::default(), &ho_ui, 1000);
+            let (hw, hh, hrgba) = crate::render::render_offscreen_rgba(1120, 700, 1.5, &mut atlas, &out_h.draw_list, clear_rgb).unwrap();
+            crate::render::save_rgba_png(&out_dir.join(fname), hw, hh, &hrgba).unwrap();
+        }
+    }
+}

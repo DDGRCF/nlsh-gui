@@ -135,10 +135,10 @@ impl CockpitApp {
             self.ui.agent_menu_open = false;
         }
         match op {
-            UiOp::SidebarOn => self.ui.sidebar_expanded = true,
+            UiOp::SidebarOn => self.ui.set_sidebar_open(true),
             UiOp::SidebarOff => {
                 self.ui.explorer.close();
-                self.ui.sidebar_expanded = false;
+                self.ui.set_sidebar_open(false);
             }
             UiOp::Files => {
                 self.ui.explorer.open(&self.ui.shell_sidebar, self.ui.sidebar_scroll);

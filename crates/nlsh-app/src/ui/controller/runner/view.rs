@@ -13,7 +13,12 @@ impl Job {
     }
     pub(super) fn description(&self) -> String {
         let (label, _) = self.status();
+        let label = crate::ui::i18n::tr(label);
         match self.code {
+            Some(code) if crate::ui::i18n::is_en() => format!(
+                "{label}    exit {code}    {:.2} s",
+                self.elapsed.as_secs_f32()
+            ),
             Some(code) => format!(
                 "{label}    退出码 {code}    {:.2} s",
                 self.elapsed.as_secs_f32()
@@ -182,7 +187,11 @@ pub fn render(
             0.75,
             rgba_hex(BORDER_SUBTLE, 0.9),
         );
-        let label = if r.docked { "浮窗" } else { "停靠" };
+        let label = if r.docked {
+            crate::ui::i18n::t("浮窗", "Float")
+        } else {
+            crate::ui::i18n::t("停靠", "Dock")
+        };
         let lw = atlas.measure_text_width(label, 11., false);
         layer.push_text(
             atlas,
@@ -202,11 +211,11 @@ pub fn render(
         });
     }
     let heading = if sharing {
-        "交给当前工程的 Agent"
+        crate::ui::i18n::t("交给 Agent", "Send to Agent")
     } else if confirm {
-        "允许执行此工程的配置？"
+        crate::ui::i18n::t("信任此工程配置？", "Trust project config?")
     } else {
-        "运行与任务"
+        crate::ui::i18n::t("运行与任务", "Tasks")
     };
 
     layer.push_text(
@@ -283,8 +292,8 @@ pub fn render(
             let (tag, color) = match r.job(i).and_then(|id| r.jobs.get(&id)) {
                 Some(_) if active && expanded => ("", TEXT_MUTED),
                 Some(j) => j.status(),
-                None if r.recent.contains(&r.choice(i)) => ("最近使用", TEXT_SECONDARY),
-                None if entry.default => ("默认构建", TEXT_SECONDARY),
+                None if r.recent.contains(&r.choice(i)) => (crate::ui::i18n::t("最近", "Recent"), TEXT_SECONDARY),
+                None if entry.default => (crate::ui::i18n::t("默认", "Default"), TEXT_SECONDARY),
                 _ => ("", TEXT_MUTED),
             };
             (entry.name.as_str(), tag, color)
@@ -301,6 +310,7 @@ pub fn render(
             active,
             Some(w - 139.),
         );
+        let tag = crate::ui::i18n::tr(tag);
         let tw = atlas.measure_text_width(tag, 11., false);
         layer.push_text(
             atlas,
@@ -325,9 +335,9 @@ pub fn render(
     let hint = if !r.message.is_empty() {
         r.message.as_str()
     } else if sharing {
-        "仅填入本地日志路径，检查后在 Agent 中回车发送"
+        crate::ui::i18n::t("仅填入日志路径，确认后发送", "Inserts log path only")
     } else if confirm {
-        "配置可执行任意命令。仅在信任来源时继续，本次会话记住授权。"
+        crate::ui::i18n::t("可执行任意命令，仅信任已知来源（本会话有效）", "Runs arbitrary commands. Only trust known sources.")
     } else {
         ""
     };
@@ -367,7 +377,7 @@ pub fn render(
             1.,
             rgba_hex(BORDER_SUBTLE, 0.9),
         );
-        let prompt = "运行后在这里显示输出";
+        let prompt = crate::ui::i18n::t("运行后显示输出", "Output appears here");
         let tw = atlas.measure_text_width(prompt, 12., false);
         layer.push_text(
             atlas,
@@ -481,28 +491,28 @@ pub fn render(
         menu::footer(layer, atlas, ui, hits, bounds);
     }
     let primary = if sharing {
-        "填入路径"
+        crate::ui::i18n::t("填入路径", "Insert path")
     } else if confirm {
-        "允许并运行"
+        crate::ui::i18n::t("允许并运行", "Trust & run")
     } else if running {
-        "输入"
+        crate::ui::i18n::t("输入", "Input")
     } else {
-        "运行"
+        crate::ui::i18n::t("运行", "Run")
     };
     let mut actions = vec![(primary, Start, ACCENT_SPAWN)];
     if !sharing && !confirm && job.is_some() {
-        actions.push(("交给 Agent", Share, TEXT_SECONDARY));
+        actions.push((crate::ui::i18n::t("交给 Agent", "Send"), Share, TEXT_SECONDARY));
         if running {
             actions.push((
                 if job.unwrap().stopping {
-                    "强停"
+                    crate::ui::i18n::t("强停", "Kill")
                 } else {
-                    "停止"
+                    crate::ui::i18n::t("停止", "Stop")
                 },
                 Stop,
                 STATUS_RED,
             ));
-            actions.push(("重启", Restart, TEXT_SECONDARY));
+            actions.push((crate::ui::i18n::t("重启", "Restart"), Restart, TEXT_SECONDARY));
         }
     }
     let mut edge = x + w - 14.;

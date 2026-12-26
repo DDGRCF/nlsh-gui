@@ -231,7 +231,7 @@ impl CockpitApp {
             | HitTarget::AgentMenuOverlay
             | HitTarget::FileConfirm(_) | HitTarget::SidebarArea => {}
             HitTarget::SidebarToggle => {
-                self.ui.sidebar_expanded = !self.ui.sidebar_expanded;
+                self.ui.toggle_sidebar();
             }
             HitTarget::SidebarRefresh => {
                 self.refresh_sidebar_if_needed(true);
