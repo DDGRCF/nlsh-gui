@@ -24,6 +24,7 @@ check: test build ## 检查脚本、桌面入口并执行无模型冒烟测试
 	python3 -B tests/test-headless.py
 	NLSH_TEST_BIN=target/release/nlsh-host python3 -B tests/test-headless.py
 	python3 -B tests/test-bootstrap.py
+	python3 -B tests/test-remote-workspace.py
 	$(GUI) --no-model --smoke-test
 	git diff --check HEAD
 

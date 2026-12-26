@@ -39,7 +39,7 @@ struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
     /// 无图形远程宿主控制，供 SSH 通道使用
-    #[arg(long, group="control",value_parser=["open","attach","serve","list","quit"])]
+    #[arg(long, group="control",value_parser=["open","attach","serve","list","quit","protocol","workspace","resume"])]
     remote_service:Option<String>,
     /// 打开或接回指定会话
     #[arg(long, default_value = "main")]
@@ -296,10 +296,7 @@ fn update(mode: &str) -> Result<()> {
 
 mod native;
 fn main() -> Result<()> {
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--native-claude-hook")) {
-        native::claude_hook();
-        return Ok(());
-    }
+    native::manual::dispatch()?;
     let cli = Cli::parse();
     if let Some(Command::Update { with_model, model_only, rollback }) = cli.command {
         return update(if with_model { "--with-model" } else if model_only { "--model-only" }

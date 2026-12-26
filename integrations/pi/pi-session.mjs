@@ -25,20 +25,20 @@ export default function bind(pi) {
   pi.on("session_shutdown", close);
 }
 
-import { createConnection } from "node:net";
+
 function observeActivity(pi) {
   if (!process.env.NLSH_ACTIVITY) return;
-  const stream = createConnection(process.env.NLSH_ACTIVITY);
-  stream.on("error", () => stream.destroy());
-  stream.unref();
+  const channel = activityChannel(process.env.NLSH_ACTIVITY);
   const tools = new Set();
-  let phase = "?", prompt, last, failed = false;
+  let phase = "?", prompt, failed = false;
   function publish() {
-    const next = prompt ?? (tools.size ? "t" : phase);
-    if (next !== last && !stream.destroyed) stream.write(next);
-    last = next;
+    channel.send(prompt ?? (tools.size ? "t" : phase));
   }
-  pi.on("session_start", (_, ctx) => { phase = ctx.isIdle() ? "i" : "r"; publish(); });
+  pi.on("session_start", (_, ctx) => {
+    if (phase !== "?") channel.send("?");
+    tools.clear(); prompt = undefined; failed = false;
+    phase = ctx.isIdle() ? "i" : "r"; publish();
+  });
   pi.on("agent_start", () => { failed = false; phase = "r"; publish(); });
   pi.on("message_update", ({ assistantMessageEvent: e }) => {
     if (e?.type === "thinking_start") phase = "h";
@@ -56,5 +56,5 @@ function observeActivity(pi) {
     tools.clear(); prompt = undefined;
     phase = e.aborted ? "?" : failed ? "e" : "i"; publish();
   });
-  pi.on("session_shutdown", () => { stream.end(); });
+  pi.on("session_shutdown", () => { channel.close(); });
 }

@@ -2,6 +2,10 @@ use anyhow::{ensure, Result};
 use std::os::{fd::AsRawFd, unix::net::UnixStream};
 
 pub(crate) fn check_peer(stream: &UnixStream) -> Result<()> {
+    peer_pid(stream).map(|_| ())
+}
+
+pub(crate) fn peer_pid(stream: &UnixStream) -> Result<i32> {
     let mut cred = libc::ucred {
         pid: 0,
         uid: 0,
@@ -22,5 +26,5 @@ pub(crate) fn check_peer(stream: &UnixStream) -> Result<()> {
         rc == 0 && cred.uid == unsafe { libc::geteuid() },
         "会话所属用户不匹配"
     );
-    Ok(())
+    Ok(cred.pid)
 }

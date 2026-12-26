@@ -91,6 +91,10 @@ impl CockpitApp {
         if self.ui.projects.selected.is_some() {
             match hit {
                 Some(HitTarget::ProjectRow(i)) => self.choose_project(i),
+                Some(HitTarget::Hosts) => {
+                    self.ui.projects.selected=None;
+                    self.choose_host();
+                }
                 _ => self.ui.projects.selected = None,
             }
             return;

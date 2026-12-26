@@ -1,5 +1,10 @@
 use super::*;
 
+// Budget by cells so a wide terminal cannot consume a narrow terminal's entire allowance.
+fn history_rows(cells_per_pane: usize, cols:u16, visible:bool)->usize {
+    (cells_per_pane/usize::from(cols)).clamp(128,if visible{4000}else{512})
+}
+
 impl CockpitApp {
     pub(super) fn drain_pty_and_events(&mut self) -> bool {
         let mut dirty = false;
@@ -7,6 +12,7 @@ impl CockpitApp {
 
         let mut notifications = Vec::new();
         let mut per_pane_bytes: HashMap<PaneId, usize> = HashMap::new();
+        let cells_per_pane=320_000/self.panes.len().max(1);
         let mut check_exits = self.last_probe.elapsed() >= Duration::from_millis(500);
         while let Ok(msg) = self.pty_rx.try_recv() {
             if let Some(rt)=self.run_terms.get_mut(&msg.pane_id) {
@@ -19,7 +25,7 @@ impl CockpitApp {
                     dirty |= self.ui.runs.console_id()==Some(msg.pane_id);
                     let count=per_pane_bytes.entry(msg.pane_id).or_default();
                     *count+=msg.bytes.len();
-                    if *count>=64*1024 {break;}
+                    if *count>=64*1024 {(self.wake_cb)();break;}
                 }
                 continue;
             }
@@ -36,6 +42,12 @@ impl CockpitApp {
                 dirty |= self.grids.contains_key(&msg.pane_id) || !msg.osc_events.is_empty();
                 let count = per_pane_bytes.entry(msg.pane_id).or_insert(0);
                 *count += msg.bytes.len();
+                // Apply the budget before a burst can fill the default history.
+                if *count == msg.bytes.len() {
+                    let visible=self.remote.is_none() && self.window.is_some() &&
+                        (self.grids.contains_key(&msg.pane_id)||msg.pane_id==self.layout.focused);
+                    rt.vt.limit_history(history_rows(cells_per_pane,rt.vt.cols(),visible));
+                }
                 rt.vt.feed(&msg.bytes);
                 let mut focused_cmd_finished = false;
                 if let Some(rec) = self.registry.get_mut(msg.pane_id) {
@@ -43,7 +55,7 @@ impl CockpitApp {
                     rec.last_active_ms = now;
                     rec.is_alt_screen = rt.vt.is_alt_screen();
                     for ev in msg.osc_events {
-                        if rt.native.is_some() && !matches!(ev, OscEvent::Title(_) | OscEvent::CwdChanged(_)) {
+                        if (rt.native.is_some() || rt.pty.manual().is_some()) && !matches!(ev, OscEvent::Title(_) | OscEvent::CwdChanged(_)) {
                             continue;
                         }
                         match ev {
@@ -100,6 +112,7 @@ impl CockpitApp {
                     self.last_sidebar_refresh = Instant::now() - Duration::from_secs(10);
                 }
                 if *count >= 64 * 1024 {
+                    (self.wake_cb)();
                     break;
                 }
             }
@@ -297,11 +310,41 @@ impl CockpitApp {
 
         // Each PTY owns its event channel. Retiring a pane drops its receiver.
         for (&id, rt) in &mut self.panes {
-            let Some(native) = &mut rt.native else { continue };
+            if rt.native.is_none() && !check_exits && !per_pane_bytes.contains_key(&id){continue;}
             let Some(rec) = self.registry.get_mut(id) else { continue };
             if matches!(rec.activity, AgentActivity::Exited(_)) { continue; }
+            if rt.native.is_none(){
+                let previous=rt.pty.manual();
+                for (agent,state) in rt.pty.poll_manual(){
+                    dirty |= rec.agent!=agent || rec.activity!=state;
+                    if rec.agent!=agent{
+                        rec.model_name.clear();
+                        rec.thinking.clear();
+                        rec.context=Default::default();
+                        rec.session_title=None;
+                        self.ui.notices.reset(id);
+                    }
+                    rec.agent=agent;
+                    rec.activity=state;
+                    if let Some(kind)=self.ui.notices.observe(id,agent,state,now){
+                        notifications.push((id,agent,kind));
+                    }
+                }
+                if previous.is_some() && rt.pty.manual().is_none(){
+                    rec.command_epoch+=1;
+                    rec.agent=AgentKind::Shell;
+                    rec.activity=AgentActivity::Online;
+                    rec.command_running=false;
+                    rec.model_name.clear();
+                    rec.thinking.clear();
+                    rec.context=Default::default();
+                    rec.session_title=None;
+                    self.ui.notices.reset(id);
+                    dirty=true;
+                }
+            }
             for _ in 0..128 {
-                let Some(state) = native.next() else { break };
+                let Some(state)=rt.native.as_mut().and_then(|n|n.next()) else{break};
                 dirty |= rec.activity != state;
                 rec.activity = state;
                 if let Some(kind) = self.ui.notices.observe(id, rec.agent, state, now) {
@@ -319,7 +362,7 @@ impl CockpitApp {
                     tracing::warn!("后台回收面板失败 {e}");
                 }
             }
-            let latest = self.telemetry.latest();
+            let mut latest = self.telemetry.latest();
             if latest.updated_ms != self.telemetry_snap.updated_ms {
                 dirty = true;
                 let tel_ms = latest.updated_ms.max(0) as u64;
@@ -329,7 +372,7 @@ impl CockpitApp {
                         if rec.pid != pt.pid || rec.command_epoch != pt.command_epoch || matches!(rec.activity, AgentActivity::Exited(_)) {
                             continue;
                         }
-                        let managed = self.panes.get(pid).is_some_and(|rt| rt.native.is_some());
+                        let managed = self.panes.get(pid).is_some_and(|rt| rt.native.is_some() || rt.pty.manual().is_some());
                         if managed && pt.agent != rec.agent { continue; }
                         if rec.agent != pt.agent {
                             rec.context = Default::default();
@@ -378,11 +421,26 @@ impl CockpitApp {
                         }
                     }
                 }
+                // Preserve metadata between slower background probes, never across PTY replacements.
+                for (id,old) in self.telemetry_snap.panes.drain(){
+                    if self.registry.get(id).is_some_and(|rec|rec.pid==old.pid && rec.command_epoch==old.command_epoch){
+                        latest.panes.entry(id).or_insert(old);
+                    }
+                }
                 self.telemetry_snap = latest;
             }
 
             let mut probe_inputs = Vec::new();
-            for pid in self.panes.keys() {
+            let all=self.last_background_probe.elapsed()>=Duration::from_secs(2);
+            if all{self.last_background_probe=Instant::now();}
+            let budget=320_000/self.panes.len().max(1);
+            for (pid,rt) in &mut self.panes {
+                let visible=self.grids.contains_key(pid) && self.remote.is_none() && self.window.is_some();
+                rt.vt.limit_history(history_rows(budget,rt.vt.cols(),visible));
+                if !visible && !all && self.telemetry_snap.panes.get(pid).is_some_and(|t|
+                    self.registry.get(*pid).is_some_and(|r|r.pid==t.pid && r.command_epoch==t.command_epoch)){
+                    continue;
+                }
                 if let Some(rec) = self.registry.get_mut(*pid) {
                     if matches!(rec.activity, AgentActivity::Exited(_)) {
                         continue;

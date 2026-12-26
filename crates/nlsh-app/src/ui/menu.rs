@@ -174,9 +174,13 @@ impl Menu {
         match self {
             Launch => &[("Ctrl+N / P", "下一个或上一个"), ("Ctrl+Enter", "悬浮新建"), ("Alt+T", "从终端打开堆叠新建")],
             Projects => {
+                if ui.projects.selected.is_some_and(|i|ui.projects.destinations.contains_key(&i)){
+                    return &[("r","重命名"),("o","连接 SSH"),("d","移除链接，保留远端会话")];
+                }
                 let keys: Shortcuts = &[
                     ("r", "重命名"),
                     ("n", "新建工程"),
+                    ("o", "连接 SSH"),
                     ("s", "保存当前布局"),
                     ("m", "移入当前面板"),
                 ];

@@ -289,8 +289,9 @@ fn real_pane_activity() {
     }
     wait(&mut app, AgentKind::Shell, AgentActivity::Idle);
     app.panes[&p].pty.write_line("pi --offline --no-session -ne -ns");
-    // A manually launched agent has no event channel, even with a visible prompt.
-    wait(&mut app, AgentKind::Pi, AgentActivity::Online);
+    // Direct interactive shell commands receive the same native lifecycle channel.
+    wait(&mut app, AgentKind::Pi, AgentActivity::Idle);
+    assert!(app.panes[&p].pty.manual().is_some());
     app.panes[&p].pty.write_bytes(&[4]);
     wait(&mut app, AgentKind::Shell, AgentActivity::Idle);
     app.panes[&p].pty.write_line("exit 7");

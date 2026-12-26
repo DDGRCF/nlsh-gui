@@ -9,17 +9,23 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if let Some(r) = self.remote.as_mut() {
-            let first = !r.has_session();
-            let changed = r.tick();
-            if first && r.has_session() { self.ssh_history.remember(&r.host); }
-            if changed {
-                if let Some(w)=&self.window{w.request_redraw();}
+        self.resume_remote_after_menu();
+        let mut remote_dirty=false;
+        for r in self.parked.iter_mut().chain(self.remote.iter_mut()) {
+            let first=!r.has_session();
+            let changed=r.tick();
+            if first && r.has_session(){
+                self.ssh_history.remember(&r.host);
+                self.projects.remote.entry(r.destination()).or_default();
             }
+            remote_dirty|=changed && !r.parked;
         }
-        if self.window.is_some() { self.refresh_sidebar_if_needed(false); }
+        if remote_dirty && self.remote.is_some(){
+            if let Some(w)=&self.window{w.request_redraw();}
+        }
+        if self.window.is_some() && self.remote.is_none() { self.refresh_sidebar_if_needed(false); }
         // 静止窗口也需要触发遥测与过期提示。
-        if self.last_probe.elapsed() >= Duration::from_millis(500) && self.drain_pty_and_events() {
+        if self.last_probe.elapsed() >= Duration::from_millis(500) && self.drain_pty_and_events() && self.remote.is_none() {
             if let Some(w) = &self.window {
                 w.request_redraw();
             }
@@ -90,7 +96,8 @@ impl ApplicationHandler<UserEvent> for CockpitApp {
                 }
             }
             UserEvent::Wake => {
-                if self.drain_pty_and_events() {
+                self.wake_pending.store(false,std::sync::atomic::Ordering::Release);
+                if self.drain_pty_and_events() && self.remote.is_none() {
                     if let Some(w) = &self.window {
                         w.request_redraw();
                     }
@@ -229,14 +236,14 @@ impl CockpitApp {
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 if button == MouseButton::Middle && state == ElementState::Pressed {
-                    self.paste_primary();
+                    if self.remote.is_none(){self.paste_primary();}
                     if let Some(w) = &self.window { w.request_redraw(); }
                 } else if button == MouseButton::Left {
                     if state == ElementState::Pressed {
                         if let Some(pos) = self.ui.hover_pos {
                             if self.window_click(event_loop,pos){return;}
                             if self.remote.is_some(){
-                                if pos.1<TOP_BAR_H && pos.0<=104.{self.leave_remote();}
+                                self.remote_click(pos);
                             }else{self.handle_click(pos);}
                         }
                     } else {
@@ -261,7 +268,10 @@ impl CockpitApp {
             }
             WindowEvent::MouseWheel{delta,..} if self.remote.is_some()=>{
                 let y=match delta {MouseScrollDelta::LineDelta(_,y)=>y, MouseScrollDelta::PixelDelta(p)=>p.y as f32};
-                self.remote.as_mut().unwrap().vt.scroll_lines(if y>0.{3}else{-3});
+                let r=self.remote.as_mut().unwrap();
+                if let Some(side)=&r.side{
+                    r.selected=r.selected.saturating_add_signed(if y>0.{-3}else{3}).min(side.rows.len().saturating_sub(1));
+                }else{r.vt.scroll_lines(if y>0.{3}else{-3});}
                 if let Some(w)=&self.window{w.request_redraw();}
             }
             WindowEvent::Ime(_) if self.ime_target.is_none() || self.ime_target != self.input_target() => {}
@@ -998,7 +1008,7 @@ impl CockpitApp {
             WindowEvent::RedrawRequested => {
                 self.drain_pty_and_events();
                 self.redraw();
-                if self.is_any_animating() {
+                if self.remote.is_none() && self.is_any_animating() {
                     if let Some(w) = &self.window {
                         w.request_redraw();
                     }

@@ -13,8 +13,7 @@ impl PiExtension {
             .mode(0o600)
             .open(&path)?;
         let ext = Self(path);
-        file.write_all(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../integrations/pi/session-read.mjs")))?;
-        file.write_all(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../integrations/pi/pi-session.mjs")))?;
+        file.write_all(crate::native::PI_PLUGIN.as_bytes())?;
         Ok(ext)
     }
 }

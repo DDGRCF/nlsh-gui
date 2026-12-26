@@ -110,6 +110,9 @@ struct DragState {
 
 pub struct CockpitApp {
     remote:Option<crate::remote::client::SessionClient>,
+    parked:Vec<crate::remote::client::SessionClient>,
+    resume_after_menu:Option<String>,
+    remote_hits:Vec<([f32;4],remote::Action)>,
     rt: Option<Runtime>,
     cfg: AppConfig,
     policy: Policy,
@@ -167,6 +170,8 @@ pub struct CockpitApp {
     drag: Option<DragState>,
     reorder: Option<Reorder>,
     last_probe: Instant,
+    last_background_probe: Instant,
+    wake_pending: Arc<std::sync::atomic::AtomicBool>,
     sidebar_pending: bool,
     diff_pending: bool,
     diff_dirty: bool,
@@ -194,8 +199,12 @@ impl CockpitApp {
         let (pty_tx, pty_rx) = mpsc::sync_channel::<PtyMsg>(256);
         let (async_tx, async_rx) = mpsc::channel::<AsyncResult>();
         let proxy_wake = proxy.clone();
+        let wake_pending=Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let pending=wake_pending.clone();
         let wake_cb: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
-            let _ = proxy_wake.send_event(UserEvent::Wake);
+            if !pending.swap(true,std::sync::atomic::Ordering::AcqRel) {
+                let _ = proxy_wake.send_event(UserEvent::Wake);
+            }
         });
 
         let telemetry = {
@@ -256,6 +265,9 @@ impl CockpitApp {
         ui.sync_sidebar_width();
         let mut app = Self {
             remote:None,
+            parked:Vec::new(),
+            resume_after_menu:None,
+            remote_hits:Vec::new(),
             rt: Some(rt),
             cfg: args.cfg,
             model_failed: false,
@@ -310,6 +322,8 @@ impl CockpitApp {
             float_drag:None,
             drag: None,
             reorder: None,
+            wake_pending,
+            last_background_probe: Instant::now() - Duration::from_secs(3),
             last_probe: Instant::now() - Duration::from_secs(1),
             sidebar_pending: false,
             diff_pending: false,

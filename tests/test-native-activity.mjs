@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
+import { activityChannel } from "../integrations/activity.mjs";
 import { NlshActivity } from "../integrations/opencode.mjs";
 
 const dir = mkdtempSync("/tmp/nlsh-activity-test-");
@@ -24,6 +25,15 @@ async function receive(start, expected) {
   assert.equal(data, expected);
 }
 try {
+  const channel = activityChannel(process.env.NLSH_ACTIVITY);
+  await receive(() => channel.send("r"), "r");
+  await receive(async () => {
+    peers.at(-1).destroy();
+    await sleep(50);
+    channel.send("c");
+    channel.send("i");
+  }, "i");
+  channel.close();
   await receive(async () => {
     const plugin = await NlshActivity();
     const emit = (type, props) => plugin.event({ event: { type, properties: { sessionID: "a", ...props } } });
@@ -37,9 +47,14 @@ try {
     await emit("question.replied", {requestID: "q"});
     await emit("session.error");
     await emit("session.idle");
-  }, "?ircqre");
+    await plugin["chat.message"]({sessionID: "new"});
+    await emit("session.idle");
+    await emit("session.status", {sessionID: "new", status: {type: "busy"}});
+    await emit("session.deleted", {info: {id: "new"}});
+    await emit("server.instance.disposed");
+  }, "?ircqre?r?");
   await receive(async () => {
-    const source = ["session-read", "pi-session"].map(name =>
+    const source = ["../activity", "session-read", "pi-session"].map(name =>
       readFileSync(new URL("../integrations/pi/" + name + ".mjs", import.meta.url), "utf8")).join("\n");
     const bind = (await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"))).default;
     const handlers = new Map();
@@ -60,8 +75,9 @@ try {
     emit("agent_start");
     emit("message_end", {message: {role: "assistant", stopReason: "error"}});
     emit("agent_settled");
+    emit("session_start");
     emit("session_shutdown");
-  }, "irhtctrire");
+  }, "irhtctrire?i");
 } finally {
   for (const peer of peers) peer.destroy();
   server.close();

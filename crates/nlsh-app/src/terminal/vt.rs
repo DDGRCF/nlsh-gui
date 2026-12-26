@@ -101,6 +101,7 @@ impl Dimensions for TermSize {
 
 pub struct AlacrittyVtBackend {
     term: Term<NoopProxy>,
+    history_limit:usize,
     processor: Processor,
     dirty: bool,
     cols: u16,
@@ -108,14 +109,18 @@ pub struct AlacrittyVtBackend {
 }
 
 impl AlacrittyVtBackend {
+    pub fn limit_history(&mut self,limit:usize){
+        if limit==self.history_limit || self.display_offset()!=0 {return;}
+        self.history_limit=limit;
+        self.term.set_options(Self::options(limit));
+    }
+    fn options(scrolling_history:usize)->TermConfig{
+        TermConfig{scrolling_history,default_cursor_style: CursorStyle {shape:CursorShape::Beam,..Default::default()},..Default::default()}
+    }
     pub fn new(cols: u16, rows: u16) -> Self {
         let cols = cols.max(4);
         let rows = rows.max(2);
-        let cfg = TermConfig {
-            scrolling_history: 4000,
-            default_cursor_style: CursorStyle { shape: CursorShape::Beam, ..Default::default() },
-            ..Default::default()
-        };
+        let cfg=Self::options(4000);
         let size = TermSize {
             cols: cols as usize,
             rows: rows as usize,
@@ -123,6 +128,7 @@ impl AlacrittyVtBackend {
         let term = Term::new(cfg, &size, NoopProxy);
         Self {
             term,
+            history_limit:4000,
             processor: Processor::new(),
             dirty: true,
             cols,
@@ -464,6 +470,21 @@ pub fn encode_winit_key(ev: &KeyEvent, mods: ModifiersState) -> Option<Vec<u8>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_history_preserves_reading_position_and_releases_old_rows() {
+        let mut vt = AlacrittyVtBackend::new(40, 5);
+        vt.feed(&b"entry\r\n".repeat(800));
+        vt.scroll_lines(300);
+        vt.limit_history(128);
+        assert_eq!(vt.display_offset(), 300);
+        vt.scroll_to_bottom();
+        vt.limit_history(128);
+        assert_eq!(vt.term.grid().history_size(), 128);
+        vt.limit_history(4000);
+        vt.feed(&b"new\r\n".repeat(16));
+        assert_eq!(vt.term.grid().history_size(), 144);
+    }
 
     #[test]
     fn beam_is_default_but_applications_can_change_and_reset_it() {

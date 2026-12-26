@@ -3,6 +3,8 @@ use anyhow::{ensure, Result};
 use std::io::{Read, Write};
 
 mod peer;
+#[allow(dead_code)]
+mod native;
 #[path = "remote/protocol.rs"]
 #[allow(dead_code)]
 mod protocol;
@@ -13,6 +15,7 @@ use protocol::*;
 mod host;
 
 fn main() -> Result<()> {
+    native::manual::dispatch()?;
     let args: Vec<_> = std::env::args().skip(1).collect();
     ensure!(
         args.len() == 4 && args[0] == "--remote-service" && args[2] == "--session",

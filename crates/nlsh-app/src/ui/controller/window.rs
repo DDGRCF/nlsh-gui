@@ -179,7 +179,7 @@ impl CockpitApp {
         let surface = self.surface();
         if let Some(id)=self.ui.runs.input_id(){return Some((surface,FocusTarget::PaneTerminal(id)));}
         match surface {
-            Surface::Remote if self.remote.as_ref().is_some_and(|r|r.ready)=>Some((surface,FocusTarget::CommandDock)),
+            Surface::Remote if self.remote.as_ref().is_some_and(|r|r.interactive())=>Some((surface,FocusTarget::CommandDock)),
             Surface::Workspace => Some((surface, self.ui.focus_target)),
             Surface::Palette | Surface::Editor | Surface::Launcher => Some((surface, FocusTarget::CommandDock)),
             Surface::Git if self.ui.git_picker.as_ref().is_some_and(|p| !p.full) =>
@@ -302,6 +302,9 @@ impl CockpitApp {
     }
     pub(super) fn detach(&mut self) {
         self.remote=None;
+        self.parked.clear();
+        self.resume_after_menu=None;
+        self.remote_hits.clear();
         self.finish_float(true);
         self.finish_resize(false);
         self.save_projects();

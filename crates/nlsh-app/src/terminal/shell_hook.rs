@@ -170,6 +170,30 @@ impl Drop for HookRcGuard {
     }
 }
 
+// Install shell-local functions only for ordinary binaries. User aliases
+// and functions have priority. "command pi" etc. bypass the relay.
+const MANUAL: &str = r#"
+if [ -n "${NLSH_NATIVE_BIN:-}" ] && [ -x "$NLSH_NATIVE_BIN" ]; then
+    for __nlsh_agent in codex claude pi opencode; do
+        if [ -n "${ZSH_VERSION:-}" ]; then
+            case "$(whence -w "$__nlsh_agent")" in
+                *": command"|*": hashed") ;;
+                *) continue ;;
+            esac
+        else
+            [ "$(type -t "$__nlsh_agent")" = file ] || continue
+        fi
+        case "$__nlsh_agent" in
+            codex)    function codex    { command "$NLSH_NATIVE_BIN" --native-run codex "$@"; } ;;
+            claude)   function claude   { command "$NLSH_NATIVE_BIN" --native-run claude "$@"; } ;;
+            pi)       function pi       { command "$NLSH_NATIVE_BIN" --native-run pi "$@"; } ;;
+            opencode) function opencode { command "$NLSH_NATIVE_BIN" --native-run opencode "$@"; } ;;
+        esac
+    done
+    unset __nlsh_agent
+fi
+"#;
+
 /// 生成非侵入式 Zsh ZDOTDIR Hook 目录（保留用户原 ZDOTDIR/Oh My Zsh/Starship，附加 OSC 7 与 OSC 133 上报）
 pub fn create_zsh_hook_dir() -> Option<HookRcGuard> {
     let dir = std::env::temp_dir().join(format!("nlsh-gui-zdot-{}", Uuid::new_v4()));
@@ -217,7 +241,7 @@ add-zsh-hook chpwd __nlsh_osc7
 add-zsh-hook preexec __nlsh_preexec
 add-zsh-hook precmd __nlsh_precmd
 "#;
-    if std::fs::write(dir.join(".zshrc"), zshrc).is_err() {
+    if std::fs::write(dir.join(".zshrc"), [zshrc, MANUAL].concat()).is_err() {
         let _ = std::fs::remove_dir_all(&dir);
         return None;
     }
@@ -245,7 +269,7 @@ else
     PROMPT_COMMAND="__nlsh_precmd${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
 fi
 "#;
-    std::fs::write(&path, script).ok()?;
+    std::fs::write(&path, [script, MANUAL].concat()).ok()?;
     Some(HookRcGuard { path })
 }
 

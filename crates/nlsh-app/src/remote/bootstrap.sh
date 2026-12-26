@@ -6,7 +6,7 @@ shift 2
 dir="$HOME/.local/share/nlsh-gui/remote"
 host="$dir/nlsh-host-$version"
 usable() {
-    [ -x "$1" ] && "$1" --remote-service list --session main </dev/null >/dev/null 2>&1
+    [ -x "$1" ] && [ "$("$1" --remote-service protocol --session main </dev/null 2>/dev/null)" = NLSH0002 ]
 }
 if usable "$host"; then
     :

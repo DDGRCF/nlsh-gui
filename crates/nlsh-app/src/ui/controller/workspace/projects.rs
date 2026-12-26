@@ -16,6 +16,8 @@ pub(in crate::ui::controller) struct Saved {
 #[derive(Default)]
 pub(in crate::ui::controller) struct Projects {
     live: BTreeMap<String, LayoutTree>,
+    /// Canonical SSH destination (host/session) -> user-selected display name.
+    pub(in crate::ui::controller) remote:BTreeMap<String,String>,
     pub(in crate::ui::controller) cold: BTreeMap<String, Saved>,
 }
 
@@ -610,6 +612,14 @@ impl CockpitApp {
         self.ui.agent_menu_open = false;
         self.ui.help_overlay_open = false;
         self.ui.projects.entries = self.project_list();
+        self.ui.projects.destinations.clear();
+        for (dest,alias) in &self.projects.remote {
+            let link=self.parked.iter().find(|r|r.destination()==*dest && r.ready);
+            let m=&mut self.ui.projects;
+            m.destinations.insert(m.entries.len(),dest.clone());
+            let label=if alias.is_empty(){dest.clone()}else{format!("{alias} · {dest}")};
+            m.entries.push((label,link.map_or(0,|r|r.panels.len()),link.is_none()));
+        }
         let m = &mut self.ui.projects;
         m.selected = m.entries.iter().position(|r| r.0 == m.current);
     }
@@ -624,7 +634,12 @@ impl CockpitApp {
         self.ui.projects.editor=Some(editor);
     }
     pub(in crate::ui::controller) fn choose_project(&mut self, i: usize) {
+        self.resume_after_menu=None;
         self.ui.projects.selected = None;
+        if let Some(dest)=self.ui.projects.destinations.get(&i).cloned(){
+            self.connect_host(dest,false);
+            return;
+        }
         if let Some((n, _, _)) = self.ui.projects.entries.get(i).cloned() {
             if let Err(e) = self.project_request(Request::Open(n, String::new())) {
                 self.show_toast(&e.to_string(), 0xDB6D28)
@@ -660,7 +675,7 @@ impl CockpitApp {
                     self.ui.projects.editor.as_mut().unwrap().error = err.to_string();
                     return;
                 }
-                if e.action.is_some(){self.ui.projects.selected=None;}
+                if e.action.is_some(){self.ui.projects.selected=None;self.resume_after_menu=None;}
                 self.ui.projects.editor = None;
                 self.save_projects();
             }
@@ -696,6 +711,13 @@ impl CockpitApp {
             return Ok(());
         }
         let new = name(new)?;
+        if let Some(alias)=self.projects.remote.get_mut(old) {
+            *alias=new;
+            self.ui.projects.selected=None;
+            self.project_menu();
+            self.ui.projects.selected=self.ui.projects.destinations.iter().find_map(|(&i,d)|(d==old).then_some(i));
+            return Ok(());
+        }
         ensure!(old != DESK && new != DESK, "桌面为保留名称");
         if new == old {
             return Ok(());
@@ -748,7 +770,26 @@ impl CockpitApp {
                 self.ui.projects.selected = Some((i + n - 1) % n)
             }
             Key::Character(c) if !repeat => match c.to_ascii_lowercase().as_str() {
+                "o" => {
+                    self.ui.projects.selected=None;
+                    self.choose_host();
+                }
+                "d" if self.ui.projects.destinations.contains_key(&i) => {
+                    let dest=&self.ui.projects.destinations[&i];
+                    self.projects.remote.remove(dest);
+                    self.parked.retain(|r|r.destination()!=*dest);
+                    self.ui.projects.selected=None;
+                    self.project_menu();
+                    self.checkpoint_view();
+                    self.show_toast("已移除 SSH 链接，远端会话仍保留",0x58A6FF);
+                }
                 "r" => {
+                    if let Some(dest)=self.ui.projects.destinations.get(&i){
+                        let mut editor=crate::ui::project_ui::Editor::new(None,dest.clone());
+                        editor.text=self.projects.remote.get(dest).cloned().unwrap_or_default();
+                        self.ui.projects.editor=Some(editor);
+                        return true;
+                    }
                     let old = self.ui.projects.entries[i].0.clone();
                     if old == DESK {
                         self.show_toast("桌面是固定工作区", 0xDB6D28);
@@ -757,6 +798,7 @@ impl CockpitApp {
                             Some(crate::ui::project_ui::Editor::new(None, old));
                     }
                 }
+                "n"|"s"|"m" if self.ui.projects.destinations.contains_key(&i)=>{}
                 "n" => self.edit_project(0),
                 "s" => self.edit_project(1),
                 "m" => self.edit_project(2),

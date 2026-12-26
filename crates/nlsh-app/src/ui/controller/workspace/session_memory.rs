@@ -9,6 +9,7 @@ struct View {
     recent_runs: Vec<runner::Choice>,
     launches: launcher::LaunchHistory,
     ssh_history: launcher::LaunchHistory,
+    remote_projects: std::collections::BTreeMap<String,String>,
     sidebar_collapsed: bool,
     hide_dotfiles: bool,
     run_docked: bool,
@@ -114,6 +115,7 @@ impl CockpitApp {
         let file = format!("{session}.json");
         (self.projects.cold, self.memory.projects_path) = load(root.join("projects").join(&file));
         (self.memory.view, self.memory.view_path) = load(root.join("views").join(file));
+        self.projects.remote.clone_from(&self.memory.view.remote_projects);
         self.ssh_history = self.memory.view.ssh_history.clone();
         self.launches = self.memory.view.launches.clone();
         self.ui.explorer.hide_dotfiles=self.memory.view.hide_dotfiles;
@@ -151,6 +153,7 @@ impl CockpitApp {
             return;
         }
         let mut view = memory.view.clone();
+        view.remote_projects.clone_from(&self.projects.remote);
         view.ssh_history.clone_from(&self.ssh_history);
         view.launches.clone_from(&self.launches);
         view.hide_dotfiles=self.ui.explorer.hide_dotfiles;
@@ -233,6 +236,7 @@ mod tests {
             sidebar_collapsed: true,
             notifications_muted: true,
             project: Some("开发".into()),
+            remote_projects: [("box/work".into(),"远程开发".into()),("box/test".into(),"测试".into())].into(),
             ..Default::default()
         };
         save(&path, &view).unwrap();

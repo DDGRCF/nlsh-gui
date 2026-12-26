@@ -30,6 +30,7 @@ pub struct PanePty {
     closing: Arc<AtomicBool>,
     warnings: Option<Arc<AtomicBool>>,
     _hook_guard: Option<HookRcGuard>,
+    relay: Option<crate::native::manual::Relay>,
     pub sources: Vec<nlsh_telemetry::history::Reference>,
 }
 
@@ -140,6 +141,13 @@ impl PanePty {
             None
         };
 
+        cmd.env_remove("NLSH_NATIVE_ADDR");
+        cmd.env_remove("NLSH_NATIVE_BIN");
+        let relay = if hook_guard.is_some() {
+            Some(crate::native::manual::Relay::install(&mut cmd)?)
+        } else {
+            None
+        };
         let child = pair.slave.spawn_command(cmd).with_context(|| format!("启动 {} 失败", argv.first().map_or(shell, String::as_str)))?;
         let child_pid = child.process_id();
         drop(pair.slave);
@@ -214,8 +222,19 @@ impl PanePty {
             closing,
             warnings,
             _hook_guard: hook_guard,
+            relay,
             sources,
         })
+    }
+
+    pub fn manual(&self)->Option<(nlsh_core::AgentKind,nlsh_core::AgentActivity)>{
+        self.relay.as_ref().and_then(|r|r.current)
+    }
+    pub fn poll_manual(&mut self) -> Vec<(nlsh_core::AgentKind, nlsh_core::AgentActivity)> {
+        let Some(relay) = self.relay.as_mut() else {
+            return Vec::new();
+        };
+        relay.poll(|| self.master.lock().ok()?.process_group_leader())
     }
 
     pub fn has_warnings(&self) -> bool {

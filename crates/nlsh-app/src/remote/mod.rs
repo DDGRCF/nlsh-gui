@@ -54,7 +54,10 @@ pub fn ssh(host: &str, name: &str, mode: &str) -> Result<std::process::Command> 
         valid(user) && valid(addr),
         "请填写 SSH 别名或 user@host[:port]"
     );
-    ensure!(matches!(mode, "list" | "attach" | "open"), "未知操作");
+    ensure!(
+        matches!(mode, "list" | "attach" | "open" | "workspace" | "resume"),
+        "未知操作"
+    );
     if let Some(dir) = CONTROL_DIR.get() {
         // %C 区分实际主机、端口、用户。额外区分不同的 SSH 别名及会话进程。
         use sha2::{Digest, Sha256};
@@ -67,7 +70,7 @@ pub fn ssh(host: &str, name: &str, mode: &str) -> Result<std::process::Command> 
     let arch = std::env::consts::ARCH;
     let version = env!("CARGO_PKG_VERSION");
     c.arg("--").arg(dest).arg(format!(
-        "exec sh -c '{script}' nlsh {arch} {version} {mode} --session {name}"
+        "exec sh -c '{script}' nlsh {arch} {version}-w2 {mode} --session {name}"
     ));
     Ok(c)
 }

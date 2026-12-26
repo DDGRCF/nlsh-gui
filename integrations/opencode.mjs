@@ -1,20 +1,13 @@
-import { createConnection } from "node:net";
+import { activityChannel } from "./activity.mjs";
 
 export const NlshActivity = async () => {
   if (!process.env.NLSH_ACTIVITY) return {};
-  let stream;
-  let session, last, phase = "?", failed = false;
+  const channel = activityChannel(process.env.NLSH_ACTIVITY);
+  let session, phase = "?", failed = false;
   const tools = new Set(), permissions = new Set(), questions = new Set(), children = new Set();
   const publish = () => {
     const state = failed ? "e" : permissions.size ? "c" : questions.size ? "q" : tools.size ? "t" : phase;
-    if (!stream || stream.destroyed) {
-      stream = createConnection(process.env.NLSH_ACTIVITY);
-      stream.on("error", () => {});
-      stream.unref();
-      last = undefined;
-    }
-    if (state !== last) stream.write(state);
-    last = state;
+    channel.send(state);
   };
   function select(id) {
     if (!id || id === session || children.has(id)) return;
@@ -26,7 +19,11 @@ export const NlshActivity = async () => {
   return {
     "chat.message": async ({ sessionID }) => { select(sessionID); },
     event: async ({ event: { type, properties: p } }) => {
+      if (type === "server.instance.disposed") { channel.close(); return; }
       if (!p) return;
+      if (type === "session.deleted" && (p.info?.id ?? p.sessionID) === session) {
+        session = undefined; channel.send("?"); return;
+      }
       if (type === "session.created") {
         if (p.info?.parentID) children.add(p.info.id);
         else { select(p.info?.id); phase = "i"; publish(); }

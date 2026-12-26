@@ -12,11 +12,19 @@ use std::{
 };
 use tokio::{io::AsyncReadExt, net::UnixListener, sync::mpsc, task::JoinHandle};
 mod codex;
+pub mod manual;
+pub const PI_PLUGIN: &str = concat!(
+    include_str!("../../../integrations/activity.mjs"),
+    "\n",
+    include_str!("../../../integrations/pi/session-read.mjs"),
+    "\n",
+    include_str!("../../../integrations/pi/pi-session.mjs")
+);
 
 struct Directory(PathBuf);
 impl Drop for Directory {
     fn drop(&mut self) {
-        for name in ["events", "server", "ready", "plugin.mjs"] {
+        for name in ["events", "server", "ready", "plugin.mjs", "activity.mjs"] {
             let _ = std::fs::remove_file(self.0.join(name));
         }
         let _ = std::fs::remove_dir(&self.0);
@@ -134,6 +142,10 @@ impl Monitor {
                 );
             }
             if agent == Agent::OpenCode {
+                std::fs::write(
+                    path.join("activity.mjs"),
+                    include_str!("../../../integrations/activity.mjs"),
+                )?;
                 let file = path.join("plugin.mjs");
                 std::fs::write(&file, include_str!("../../../integrations/opencode.mjs"))?;
                 let mut config = match std::env::var("OPENCODE_CONFIG_CONTENT") {
@@ -268,10 +280,17 @@ async fn listen(listener: UnixListener, agent: Agent, send: &Sender) {
             )
             .await
             {
-                if let Some(state) = serde_json::from_slice(&data)
-                    .ok()
-                    .and_then(|h| claude.event(h))
-                {
+                let Ok(h) = serde_json::from_slice::<Hook>(&data) else {
+                    continue;
+                };
+                let switched = h.hook_event_name == "SessionStart"
+                    && h.agent_id.is_none()
+                    && !h.session_id.is_empty()
+                    && h.session_id != claude.session;
+                if let Some(state) = claude.event(h) {
+                    if switched {
+                        send.emit(State::Online).await;
+                    }
                     send.emit(state).await;
                 }
             }

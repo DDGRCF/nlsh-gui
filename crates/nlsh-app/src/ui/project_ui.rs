@@ -58,6 +58,7 @@ pub struct ProjectMenu {
     pub current: String,
     pub selected: Option<usize>,
     pub entries: Vec<(String, usize, bool)>,
+    pub destinations: std::collections::BTreeMap<usize,String>,
 }
 impl Default for ProjectMenu {
     fn default() -> Self {
@@ -66,6 +67,7 @@ impl Default for ProjectMenu {
             current: "桌面".into(),
             selected: None,
             entries: Vec::new(),
+            destinations: Default::default(),
         }
     }
 }
@@ -229,6 +231,10 @@ pub(super) fn render(
         true,
         None,
     );
+    let ssh=[x+w-114.,y+7.,102.,26.];
+    layer.push_rounded_rect(ssh[0],ssh[1],ssh[2],ssh[3],6.,rgba_hex(ACCENT_PRIMARY,0.14),0.,[0.;4]);
+    layer.push_text(atlas,"＋ SSH 工程   O",ssh[0]+8.,ssh[1]+5.,11.,ACCENT_PRIMARY,1.,false,true,None);
+    hits.push(HitRegion{rect:ssh,target:HitTarget::Hosts});
     layer.push_rect(x + 14., y + 39., w - 28., 1., rgba_hex(BORDER_SUBTLE, 0.72));
     for (i, (name, count, cold)) in m.entries.iter().enumerate().skip(start).take(visible) {
         let top = y + 44. + (i - start) as f32 * 40.;
@@ -282,7 +288,9 @@ pub(super) fn render(
         } else {
             "后台"
         };
-        let info = if total==1 {format!("{count} 个面板")}else{format!("{count} 个面板   ·   {status}")};
+        let info = if m.destinations.contains_key(&i){
+            if *cold {format!("SSH   ·   {status}")} else {format!("SSH   ·   {count}   ·   {status}")}
+        } else if total==1 {format!("{count} 个面板")}else{format!("{count} 个面板   ·   {status}")};
         let ww = atlas.measure_text_width(&info, 11., false);
         layer.push_text(
             atlas,

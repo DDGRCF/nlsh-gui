@@ -108,23 +108,58 @@ async fn observe(
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
-    let (mut ws, _) = tokio_tungstenite::client_async("ws://localhost/", stream).await?;
+    let (mut ws, _) = tokio::time::timeout(
+        Duration::from_secs(5),
+        tokio_tungstenite::client_async("ws://localhost/", stream),
+    )
+    .await??;
     let req = json!({"method":"initialize","id":1,"params":{"clientInfo":{"name":"nlsh_gui","title":"nlsh-gui","version":env!("CARGO_PKG_VERSION")}}});
     ws.send(Message::text(req.to_string())).await?;
-    while let Some(msg) = ws.next().await {
+    let mut initialized = false;
+    let mut awaiting_snapshot = false;
+    let mut ping_sent = false;
+    loop {
+        let timeout = if !initialized || awaiting_snapshot {
+            5
+        } else if ping_sent {
+            10
+        } else {
+            30
+        };
+        let msg = match tokio::time::timeout(Duration::from_secs(timeout), ws.next()).await {
+            Ok(Some(msg)) => msg,
+            Ok(None) => break,
+            Err(_) if initialized && !awaiting_snapshot && !ping_sent => {
+                ws.send(Message::Ping(Default::default())).await?;
+                ping_sent = true;
+                continue;
+            }
+            Err(_) => anyhow::bail!("Codex 状态响应超时"),
+        };
+        ping_sent = false;
         let Message::Text(text) = msg? else { continue };
         let event: Value = serde_json::from_str(&text)?;
-        if event["id"] == 1 && event["result"].is_object() {
+        if !initialized {
+            if event["id"] != 1 {
+                continue;
+            }
+            anyhow::ensure!(event["result"].is_object(), "Codex 初始化失败");
+            initialized = true;
             ws.send(Message::text(r#"{"method":"initialized"}"#))
                 .await?;
             tokio::fs::write(ready, b"").await?;
             if !current.is_empty() {
+                awaiting_snapshot = true;
                 let read = json!({"method":"thread/read","id":2,"params":{"threadId":*current,"includeTurns":false}});
                 ws.send(Message::text(read.to_string())).await?;
             }
             continue;
         }
-        if event["id"] == 2 && event["result"]["thread"]["id"] == current.as_str() {
+        if event["id"] == 2 && awaiting_snapshot {
+            awaiting_snapshot = false;
+            if event["result"]["thread"]["id"] != current.as_str() {
+                continue;
+            }
             send.emit(status(&event["result"]["thread"]["status"]))
                 .await;
             continue;
@@ -143,6 +178,7 @@ async fn observe(
                 if !current.is_empty() && current != id {
                     send.emit(State::Online).await;
                 }
+                awaiting_snapshot = false;
                 *current = id.into();
                 identity.update(Some((
                     current.clone(),
@@ -153,9 +189,11 @@ async fn observe(
             Some("thread/status/changed")
                 if p["threadId"] == current.as_str() && !current.is_empty() =>
             {
+                awaiting_snapshot = false;
                 send.emit(status(&p["status"])).await
             }
             Some("thread/closed") if p["threadId"] == current.as_str() => {
+                awaiting_snapshot = false;
                 current.clear();
                 identity.update(None);
                 send.emit(State::Online).await;
