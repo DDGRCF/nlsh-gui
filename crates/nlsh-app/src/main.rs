@@ -323,6 +323,8 @@ fn main() -> Result<()> {
         return session::launch(&cli.session, action);
     }
     let listener = if cli.session_host { Some(session::bind(&cli.session)?) } else { None };
+    // Discover user CLI directories before entering the window event loop.
+    native::program::user_dirs();
     let model_override=cli.model.is_some() || cli.no_model || cli.inference_port.is_some() || cli.compat_v8;
     let cfg = AppConfig::load(&LoadOverrides {
         config: cli.config,

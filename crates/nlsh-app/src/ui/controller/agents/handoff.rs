@@ -3,7 +3,6 @@ use crate::ui::controller::*;
 use anyhow::{ensure, Context};
 use nlsh_telemetry::history::{self, Reference};
 use nlsh_telemetry::AgentProcessBinding;
-use std::os::unix::fs::PermissionsExt;
 
 fn excerpt(s: &str, n: usize) -> String {
     let text = s.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -344,15 +343,7 @@ impl CockpitApp {
                 .adapter()
                 .map_or(target.as_str(), |e| e.program.as_str())
         };
-        let exe = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-            .filter(|p| p.is_absolute())
-            .map(|p| p.join(bin))
-            .find(|p| {
-                p.metadata()
-                    .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-            })
-            .context("找不到目标程序，请安装或更换 Agent")?;
-        let mut args = vec![exe.to_str().context("程序路径无效")?.to_owned()];
+        let mut args = vec![bin.to_owned()];
         match target {
             AgentKind::Pi if bin == "pi" => {
                 if self.pi_extension.is_none() {

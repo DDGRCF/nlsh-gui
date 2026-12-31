@@ -3,6 +3,7 @@ use futures_util::{SinkExt, StreamExt};
 use nlsh_telemetry::proc_bind::NativeThread;
 use tokio_tungstenite::tungstenite::Message;
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn launch(
     rt: &tokio::runtime::Runtime,
     args: &mut Vec<String>,
@@ -11,11 +12,13 @@ pub(super) fn launch(
     send: Sender,
     identity: NativeThread,
     sources: &[nlsh_telemetry::history::Reference],
+    env: &[(String, String)],
 ) -> Result<JoinHandle<()>> {
     let socket = dir.0.join("server");
     let url = format!("unix://{}", socket.display());
     let mut cmd = tokio::process::Command::new(&args[0]);
     cmd.args(["app-server", "--listen", &url])
+        .envs(env.iter().map(|(k, v)| (k, v)))
         .current_dir(cwd)
         .env_remove(nlsh_telemetry::history::ENV)
         .stdin(std::process::Stdio::null())

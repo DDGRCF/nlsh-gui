@@ -12,6 +12,7 @@ use std::{
 };
 use tokio::{io::AsyncReadExt, net::UnixListener, sync::mpsc, task::JoinHandle};
 mod codex;
+pub(crate) mod program;
 pub mod manual;
 pub const PI_PLUGIN: &str = concat!(
     include_str!("../../../integrations/activity.mjs"),
@@ -66,6 +67,9 @@ impl Monitor {
         wake: Arc<dyn Fn() + Send + Sync>,
         sources: &[nlsh_telemetry::history::Reference],
     ) -> Result<Option<Self>> {
+        if agent.is_agent() {
+            program::resolve(args.first_mut().context("缺少 Agent 程序")?, env)?;
+        }
         let Some(bin) = args
             .first()
             .and_then(|s| Path::new(s).file_name())
@@ -82,21 +86,6 @@ impl Monitor {
         ) {
             return Ok(None);
         }
-        // Resolve the same program for the PTY and its background server. A
-        // project can itself contain a directory named "claude" or "codex".
-        if !Path::new(&args[0]).is_absolute() {
-            use std::os::unix::fs::PermissionsExt;
-            let path = std::env::var_os("PATH").unwrap_or_default();
-            let exe = std::env::split_paths(&path)
-                .filter(|p| p.is_absolute())
-                .map(|p| p.join(bin))
-                .find(|p| {
-                    p.metadata()
-                        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-                })
-                .context("找不到 Agent 程序")?;
-            args[0] = exe.to_str().context("程序路径无效")?.into();
-        }
         let path = PathBuf::from(format!("/tmp/nlsh-events-{}", uuid::Uuid::new_v4()));
         std::fs::DirBuilder::new().mode(0o700).create(&path)?;
         let dir = Arc::new(Directory(path.clone()));
@@ -106,7 +95,7 @@ impl Monitor {
         let task = if agent == Agent::Codex {
             let identity = nlsh_telemetry::proc_bind::NativeThread::default();
             thread = Some(identity.clone());
-            codex::launch(rt, args, cwd, dir.clone(), send, identity, sources)?
+            codex::launch(rt, args, cwd, dir.clone(), send, identity, sources, env)?
         } else {
             let socket = path.join("events");
             let listener = std::os::unix::net::UnixListener::bind(&socket)?;
