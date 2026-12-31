@@ -102,6 +102,17 @@ impl CockpitApp {
         if self.ui.notices.open {
             match hit {
                 Some(HitTarget::NoticeJump(id)) => self.jump_notice(id),
+                Some(HitTarget::NoticeToggleRead(id)) => {
+                    let focused = id == self.layout.focused;
+                    self.ui.notices.toggle_read(id, focused);
+                }
+                Some(HitTarget::NoticeReadAll) => self.ui.notices.read_all(),
+                Some(HitTarget::NoticeScopeToggle) => self.ui.notices.toggle_scope(),
+                Some(HitTarget::NoticeViewToggle) => self.ui.notices.toggle_view(),
+                Some(HitTarget::NoticeLane(i)) => {
+                    self.ui.notices.select_lane(notices::Lane::from_index(i));
+                }
+                Some(HitTarget::NoticeToggleReadDrawer) => self.ui.notices.toggle_read_drawer(),
                 Some(HitTarget::NoticeMute) => self.ui.notices.muted = !self.ui.notices.muted,
                 Some(HitTarget::NoticeArea) => {}
                 _ => self.ui.notices.open = false,
@@ -166,9 +177,19 @@ impl CockpitApp {
             HitTarget::Palette(_) | HitTarget::Setting(_) | HitTarget::MenuHelp => {}
             HitTarget::Projects => self.project_menu(),
             HitTarget::ProjectRow(_) | HitTarget::ProjectEdit(_) => {}
-            HitTarget::NoticeToggle => self.ui.notices.toggle(),
+            HitTarget::NoticeToggle => {
+                self.sync_notice_board();
+                self.ui.notices.toggle();
+            }
             HitTarget::NoticeJump(id) => self.jump_notice(id),
-            HitTarget::NoticeArea | HitTarget::NoticeMute => {}
+            HitTarget::NoticeArea
+            | HitTarget::NoticeMute
+            | HitTarget::NoticeToggleRead(_)
+            | HitTarget::NoticeReadAll
+            | HitTarget::NoticeScopeToggle
+            | HitTarget::NoticeViewToggle
+            | HitTarget::NoticeLane(_)
+            | HitTarget::NoticeToggleReadDrawer => {}
             HitTarget::GitOpen => self.open_git(),
             HitTarget::GitRow(_) | HitTarget::GitArea | HitTarget::GitDiff | HitTarget::PickerRow(_) => {}
             HitTarget::PaneFloat(id)=>self.toggle_float(id),

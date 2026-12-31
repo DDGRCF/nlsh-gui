@@ -222,8 +222,9 @@ impl CockpitApp {
         self.sync_ime();
         if self.remote.is_some(){self.draw_remote();return;}
         if self.ui.window_focused && !self.ui.notices.open && self.ui.git_picker.is_none() && self.ui.picker.is_none() {
-            self.ui.notices.read(self.layout.focused);
+            self.ui.notices.focus_read(self.layout.focused);
         }
+        self.sync_notice_board();
         self.ui.queued_inputs = self.dock_queue.len();
         self.refresh_sidebar_if_needed(false);
         self.refresh_diff();

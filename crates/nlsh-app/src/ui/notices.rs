@@ -1,8 +1,14 @@
-//! 通知只保存面板身份、事件与时间，不保存终端内容。
-use super::cockpit::{friendly_agent_name, point_in_rect, text_y_centered, HitRegion, HitTarget, UiState};
-use crate::render::{theme::*, DrawList, GlyphAtlas};
-use nlsh_core::{AgentActivity as State, AgentKind, PaneId, QuotaInfo};
+//! 任务看板与通知中心：按「需你介入 / 未读结果 / 进行中 / 已读待命」组织跨工程面板，
+//! 保留事件流、桌面提醒与完整 Vim 键位导航。
+mod render;
+
+use super::cockpit::friendly_agent_name;
+use crate::render::theme::*;
+use nlsh_core::{AgentActivity as State, AgentKind, ContextUsage, PaneId, QuotaInfo};
+use nlsh_layout::PaneRegistry;
 use std::collections::{HashMap, HashSet, VecDeque};
+
+pub use render::render;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -13,8 +19,9 @@ pub enum Kind {
     Quota,
     Ready,
 }
+
 impl Kind {
-    fn priority(self) -> u8 {
+    pub fn priority(self) -> u8 {
         match self {
             Self::Confirm | Self::Question => 0,
             Self::Error | Self::Exit(_) => 1,
@@ -22,7 +29,8 @@ impl Kind {
             Self::Ready => 3,
         }
     }
-    fn color(self) -> u32 {
+
+    pub fn color(self) -> u32 {
         match self {
             Self::Confirm | Self::Quota => STATUS_ORANGE,
             Self::Question => ACCENT_BASH,
@@ -30,18 +38,213 @@ impl Kind {
             _ => STATUS_RED,
         }
     }
-    fn label(self) -> String {
+
+    pub fn label(self) -> String {
+        let en = super::i18n::is_en();
         match self {
-            Self::Confirm => "等待权限确认",
-            Self::Question => "等待你的回答",
-            Self::Error => "执行报错",
-            Self::Exit(code) => return format!("异常退出 · 退出码 {code}"),
-            Self::Quota => "额度使用已达 90%",
-            Self::Ready => "本轮结束 · 等待输入",
+            Self::Confirm => if en { "Awaiting approval" } else { "等待权限审批" }.into(),
+            Self::Question => if en { "Waiting for answer" } else { "等待你的回答" }.into(),
+            Self::Error => if en { "Execution error" } else { "执行报错" }.into(),
+            Self::Exit(code) => {
+                if en {
+                    format!("Exited with code {code}")
+                } else {
+                    format!("异常退出 · 退出码 {code}")
+                }
+            }
+            Self::Quota => if en { "Quota reached 90%" } else { "额度使用已达 90%" }.into(),
+            Self::Ready => if en { "Turn finished · unread" } else { "本轮结束 · 等待查收" }.into(),
         }
-        .into()
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Lane {
+    #[default]
+    Action,
+    Unread,
+    Running,
+    Read,
+}
+
+impl Lane {
+    pub const ALL: [Self; 4] = [Self::Action, Self::Unread, Self::Running, Self::Read];
+    pub const TOP: [Self; 3] = [Self::Action, Self::Unread, Self::Running];
+
+    pub fn index(self) -> usize {
+        match self {
+            Self::Action => 0,
+            Self::Unread => 1,
+            Self::Running => 2,
+            Self::Read => 3,
+        }
+    }
+
+    pub fn from_index(i: usize) -> Self {
+        match i {
+            0 => Self::Action,
+            1 => Self::Unread,
+            2 => Self::Running,
+            _ => Self::Read,
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        let en = super::i18n::is_en();
+        match self {
+            Self::Action => if en { "Needs Action" } else { "需你介入" },
+            Self::Unread => if en { "Unread Results" } else { "未读结果" },
+            Self::Running => if en { "Working" } else { "进行中" },
+            Self::Read => if en { "Read & Idle" } else { "已读 · 待命" },
+        }
+    }
+
+    pub fn short_title(self) -> &'static str {
+        let en = super::i18n::is_en();
+        match self {
+            Self::Action => if en { "Action" } else { "待介入" },
+            Self::Unread => if en { "Unread" } else { "未读" },
+            Self::Running => if en { "Active" } else { "进行中" },
+            Self::Read => if en { "Read" } else { "已读" },
+        }
+    }
+
+    pub fn accent(self) -> u32 {
+        match self {
+            Self::Action => STATUS_ORANGE,
+            Self::Unread => STATUS_GREEN,
+            Self::Running => ACCENT_NL,
+            Self::Read => TEXT_MUTED,
+        }
+    }
+
+    pub fn empty_hint(self) -> &'static str {
+        let en = super::i18n::is_en();
+        match self {
+            Self::Action => if en { "No approvals or questions" } else { "暂无待审批或待回答" },
+            Self::Unread => if en { "All caught up" } else { "结果均已读" },
+            Self::Running => if en { "No active tasks" } else { "暂无运行中任务" },
+            Self::Read => if en { "No idle panes" } else { "暂无已读面板" },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ViewMode {
+    #[default]
+    Board,
+    Events,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Scope {
+    #[default]
+    All,
+    Current,
+}
+
+#[derive(Debug, Clone)]
+pub struct BoardCard {
+    pub pane: PaneId,
+    pub project: String,
+    pub in_current_project: bool,
+    pub focused: bool,
+    pub hidden: bool,
+    pub agent: AgentKind,
+    pub activity: State,
+    pub title: String,
+    pub model_name: String,
+    pub context: ContextUsage,
+    pub last_active_ms: u64,
+    pub unread: bool,
+    pub notice_kind: Option<Kind>,
+    pub notice_time: Option<u64>,
+    pub lane: Lane,
+}
+
+impl BoardCard {
+    pub fn classify(activity: State, unread: bool) -> Lane {
+        match activity {
+            State::WaitingConfirm | State::WaitingInput | State::Error => Lane::Action,
+            State::Exited(c) if c != 0 => Lane::Action,
+            _ if unread => Lane::Unread,
+            State::Thinking | State::ToolRunning | State::Running => Lane::Running,
+            _ => Lane::Read,
+        }
+    }
+
+    pub fn status_badge(&self) -> (String, u32) {
+        let en = super::i18n::is_en();
+        match self.activity {
+            State::WaitingConfirm => (if en { "Approval" } else { "待审批" }.into(), STATUS_ORANGE),
+            State::WaitingInput => (if en { "Answer" } else { "待回答" }.into(), ACCENT_BASH),
+            State::Error => (if en { "Error" } else { "执行报错" }.into(), STATUS_RED),
+            State::Exited(c) if c != 0 => (
+                if en { format!("Exit {c}") } else { format!("退出 {c}") },
+                STATUS_RED,
+            ),
+            _ if self.lane == Lane::Unread => match self.notice_kind {
+                Some(Kind::Ready) => (if en { "Done · Unread" } else { "已完成 · 未读" }.into(), STATUS_GREEN),
+                Some(Kind::Quota) => (if en { "Quota 90%" } else { "额度预警" }.into(), STATUS_ORANGE),
+                Some(Kind::Confirm) => (if en { "Approval · Unread" } else { "审批 · 未读" }.into(), STATUS_ORANGE),
+                Some(Kind::Question) => (if en { "Answer · Unread" } else { "提问 · 未读" }.into(), ACCENT_BASH),
+                Some(Kind::Error | Kind::Exit(_)) => (if en { "Error · Unread" } else { "报错 · 未读" }.into(), STATUS_RED),
+                None => (if en { "Unread" } else { "标记未读" }.into(), ACCENT_BASH),
+            },
+            State::Thinking => (if en { "Thinking" } else { "思考中" }.into(), ACCENT_NL),
+            State::ToolRunning => (if en { "Tool" } else { "执行工具" }.into(), ACCENT_NL),
+            State::Running => (if en { "Running" } else { "运行中" }.into(), ACCENT_BASH),
+            _ => (if en { "Read" } else { "已读 · 待命" }.into(), TEXT_MUTED),
+        }
+    }
+
+    pub fn timestamp(&self) -> u64 {
+        self.notice_time.unwrap_or(self.last_active_ms)
+    }
+
+    fn sort_key(&self) -> (u8, u8, u8, std::cmp::Reverse<u64>, u32) {
+        let primary = match self.lane {
+            Lane::Action => match self.activity {
+                State::WaitingConfirm => 0,
+                State::WaitingInput => 1,
+                _ => 2,
+            },
+            Lane::Unread => self.notice_kind.map(Kind::priority).unwrap_or(4),
+            Lane::Running => u8::from(!self.agent.is_agent()),
+            Lane::Read => u8::from(!self.agent.is_agent()),
+        };
+        let secondary = match self.lane {
+            Lane::Action => u8::from(!self.unread),
+            Lane::Read => u8::from(!self.focused),
+            _ => u8::from(!self.in_current_project),
+        };
+        let tertiary = u8::from(!self.in_current_project);
+        (
+            primary,
+            secondary,
+            tertiary,
+            std::cmp::Reverse(self.timestamp()),
+            self.pane.0,
+        )
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BoardSummary {
+    pub approvals: usize,
+    pub questions: usize,
+    pub errors: usize,
+    pub unread: usize,
+    pub running: usize,
+    pub read: usize,
+}
+
+impl BoardSummary {
+    pub fn action_total(self) -> usize {
+        self.approvals + self.questions + self.errors
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Notice {
     pub pane: PaneId,
@@ -50,18 +253,22 @@ pub struct Notice {
     time: u64,
     unread: bool,
 }
+
 impl Notice {
     pub fn title(&self) -> String {
         format!(
-            "{}  ·  面板 {}",
+            "{}  ·  {}{}",
             friendly_agent_name(self.agent),
+            if super::i18n::is_en() { "Pane " } else { "面板 " },
             self.pane.0
         )
     }
+
     pub fn body(&self) -> String {
         self.kind.label()
     }
 }
+
 #[derive(Debug, Clone)]
 struct Watch {
     agent: AgentKind,
@@ -69,6 +276,7 @@ struct Watch {
     idle_since: Option<u64>,
     last: Option<Kind>,
 }
+
 #[derive(Debug, Default, Clone)]
 pub struct Center {
     watches: HashMap<PaneId, Watch>,
@@ -78,7 +286,17 @@ pub struct Center {
     pub muted: bool,
     pub selected: usize,
     pub(super) popup_until: u64,
+    pub view: ViewMode,
+    pub scope: Scope,
+    pub active_lane: Lane,
+    pub lane_cursor: [usize; 4],
+    pub read_expanded: bool,
+    pub board: Vec<BoardCard>,
+    manual_unread: HashSet<PaneId>,
+    defer_auto_read: HashSet<PaneId>,
+    last_focused: Option<PaneId>,
 }
+
 impl Center {
     pub fn observe(
         &mut self,
@@ -137,6 +355,7 @@ impl Center {
         w.last = Some(kind);
         Some(kind)
     }
+
     pub fn quota(&mut self, agent: AgentKind, q: &QuotaInfo, now: u64) -> bool {
         if q.stale || q.windows.is_empty() {
             return false;
@@ -152,6 +371,7 @@ impl Center {
             false
         }
     }
+
     pub fn push(
         &mut self,
         pane: PaneId,
@@ -175,49 +395,128 @@ impl Center {
         self.popup_until = if alert && !self.open { now + 4800 } else { 0 };
         alert
     }
+
     pub fn unread(&self, id: PaneId) -> bool {
-        self.items.iter().any(|n| n.unread && n.pane == id)
+        self.manual_unread.contains(&id) || self.items.iter().any(|n| n.unread && n.pane == id)
     }
+
     pub fn count(&self) -> usize {
-        self.items.iter().filter(|n| n.unread).count()
+        let notice_unread = self.items.iter().filter(|n| n.unread).count();
+        let manual_extra = self
+            .manual_unread
+            .iter()
+            .filter(|id| !self.items.iter().any(|n| n.unread && n.pane == **id))
+            .count();
+        notice_unread + manual_extra
     }
+
+    /// 窗口聚焦且无浮层时调用：尊重用户对当前面板的“手动标记未读”，离开焦点再回来时才自动标已读。
+    pub fn focus_read(&mut self, focused: PaneId) {
+        if let Some(prev) = self.last_focused {
+            if prev != focused {
+                self.defer_auto_read.remove(&prev);
+            }
+        }
+        self.last_focused = Some(focused);
+        if !self.defer_auto_read.contains(&focused) {
+            self.read(focused);
+        }
+    }
+
     pub fn read(&mut self, id: PaneId) {
+        let mut changed = self.manual_unread.remove(&id);
+        self.defer_auto_read.remove(&id);
         for n in &mut self.items {
-            if n.pane == id {
+            if n.pane == id && n.unread {
                 n.unread = false;
+                changed = true;
             }
         }
         if self.items.front().is_some_and(|n| n.pane == id) {
             self.popup_until = 0;
         }
+        if changed {
+            self.reclassify_board();
+        }
     }
+
+    pub fn toggle_read(&mut self, id: PaneId, is_focused: bool) -> bool {
+        if self.unread(id) {
+            self.read(id);
+            false
+        } else {
+            self.manual_unread.insert(id);
+            if is_focused {
+                self.defer_auto_read.insert(id);
+            }
+            self.reclassify_board();
+            true
+        }
+    }
+
+    pub fn read_all(&mut self) {
+        for n in &mut self.items {
+            n.unread = false;
+        }
+        self.manual_unread.clear();
+        self.defer_auto_read.clear();
+        self.popup_until = 0;
+        self.reclassify_board();
+    }
+
     pub fn reset(&mut self, id: PaneId) {
         self.watches.remove(&id);
     }
+
     pub fn remove(&mut self, id: PaneId) {
         self.read(id);
         self.watches.remove(&id);
         self.items.retain(|n| n.pane != id);
+        self.board.retain(|c| c.pane != id);
         self.step(0);
+        self.clamp_board_cursors();
     }
+
     pub fn next(&self) -> Option<PaneId> {
-        self.items
+        if let Some(id) = self
+            .items
             .iter()
             .filter(|n| n.unread)
             .min_by_key(|n| n.kind.priority())
             .map(|n| n.pane)
+        {
+            return Some(id);
+        }
+        // 回退：优先选择看板中的阻塞态或手动标记未读的面板
+        self.board
+            .iter()
+            .find(|c| c.lane == Lane::Action || c.unread)
+            .map(|c| c.pane)
+            .or_else(|| self.manual_unread.iter().copied().min())
     }
+
     pub fn step(&mut self, n: isize) {
         self.selected = self
             .selected
             .saturating_add_signed(n)
             .min(self.items.len().saturating_sub(1));
     }
-    pub fn toggle(&mut self) {
-        self.open = !self.open;
+
+    pub fn open_board(&mut self) {
+        self.open = true;
         self.popup_until = 0;
         self.selected = 0;
+        self.focus_first_non_empty_lane();
     }
+
+    pub fn toggle(&mut self) {
+        if self.open {
+            self.open = false;
+        } else {
+            self.open_board();
+        }
+    }
+
     pub fn expire(&mut self, now: u64) -> bool {
         if self.popup_until > 0 && now >= self.popup_until {
             self.popup_until = 0;
@@ -226,274 +525,352 @@ impl Center {
             false
         }
     }
-}
 
-pub fn render(
-    draw: &mut DrawList,
-    atlas: &mut GlyphAtlas,
-    ui: &UiState,
-    hits: &mut Vec<HitRegion>,
-    now: u64,
-) {
-    let c = &ui.notices;
-    if !c.open {
-        if now >= c.popup_until || ui.help_overlay_open || ui.agent_menu_open {
-            return;
+    pub fn sync_board(&mut self, mut cards: Vec<BoardCard>) {
+        let prev_pane = self.selected_pane();
+        for card in &mut cards {
+            let unread = self.unread(card.pane);
+            let latest = self.latest_notice_for(card.pane);
+            card.unread = unread;
+            card.notice_kind = latest.map(|n| n.kind);
+            card.notice_time = latest.map(|n| n.time);
+            card.lane = BoardCard::classify(card.activity, unread);
         }
-        let Some(n) = c.items.front() else { return };
-        let w = (ui.width - 28.).min(292.);
-        let x = ui.width - w - 14.;
-        let y = TOP_BAR_H + 10.;
-        let layer = draw.add_layer(None);
-        layer.push_drop_shadow(x, y, w, 66., 10., 18., 8., rgba_hex(0, 0.52));
-        layer.push_gradient_rect(
-            x,
-            y,
-            w,
-            66.,
-            10.,
-            rgba_hex(BG_L3, 0.99),
-            rgba_hex(BG_L2, 0.99),
-            1.,
-            rgba_hex(BORDER_STRONG, 0.95),
-            0.08,
-        );
-        layer.push_rounded_rect(x + 12., y + 14., 3., 38., 1.5, rgba_hex(n.kind.color(), 1.), 0., [0.; 4]);
-        layer.push_text(
-            atlas,
-            &n.title(),
-            x + 26.,
-            y + 12.,
-            12.,
-            TEXT_PRIMARY,
-            1.,
-            false,
-            true,
-            Some(w - 36.),
-        );
-        layer.push_text(
-            atlas,
-            &n.body(),
-            x + 26.,
-            y + 35.,
-            12.,
-            n.kind.color(),
-            1.,
-            false,
-            false,
-            Some(w - 36.),
-        );
-        hits.push(HitRegion {
-            rect: [x, y, w, 66.],
-            target: HitTarget::NoticeJump(n.pane),
-        });
-        return;
+        cards.sort_by_key(BoardCard::sort_key);
+        self.board = cards;
+        self.restore_selection(prev_pane);
     }
-    hits.clear();
-    let w = (ui.width - 32.).clamp(250., 464.);
-    let visible = (((ui.height - 152.) / 49.).clamp(1., 8.) as usize).min(c.items.len().max(1));
-    let h = 58. + 49. * visible as f32 + super::menu::FOOTER;
-    let x = ((ui.width - w) * 0.5).floor();
-    let y = ((ui.height - h) * 0.4 + ui.menu_motion.rise).floor();
-    let layer = draw.add_layer(None);
-    layer.push_rect(0., 0., ui.width, ui.height, rgba_hex(0, 0.48));
-    layer.push_drop_shadow(x, y, w, h, 12., 28., 12., rgba_hex(0, 0.58));
-    layer.push_gradient_rect(
-        x,
-        y,
-        w,
-        h,
-        12.,
-        rgba_hex(BG_L2, 1.),
-        rgba_hex(BG_L1_FOCUSED, 1.),
-        1.,
-        rgba_hex(BORDER_STRONG, 0.95),
-        0.08,
-    );
-    hits.push(HitRegion {
-        rect: [x, y, w, h],
-        target: HitTarget::NoticeArea,
-    });
-    let title = if c.count() == 0 {
-        super::i18n::t("通知", "Notices").into()
-    } else if super::i18n::is_en() {
-        format!("Notices · {}", c.count())
-    } else {
-        format!("通知 · {}", c.count())
-    };
-    layer.push_text(
-        atlas,
-        &title,
-        x + 18.,
-        y + 13.,
-        14.,
-        TEXT_PRIMARY,
-        1.,
-        false,
-        true,
-        None,
-    );
-    let mute_lbl = if c.muted {
-        super::i18n::t("免打扰", "Muted")
-    } else {
-        super::i18n::t("提醒中", "Alerts")
-    };
-    let mw = atlas.measure_text_width(mute_lbl, 11., false) + 16.;
-    let mute_r = [x + w - mw - 14., y + 10., mw, 24.];
-    let mute_hov = point_in_rect(ui.hover_pos, mute_r);
-    layer.push_rounded_rect(
-        mute_r[0],
-        mute_r[1],
-        mute_r[2],
-        mute_r[3],
-        6.,
-        if c.muted {
-            rgba_hex(STATUS_ORANGE, if mute_hov { 0.24 } else { 0.14 })
-        } else {
-            rgba_hex(if mute_hov { BG_HOVER } else { BG_L3 }, 0.85)
-        },
-        0.75,
-        if c.muted {
-            rgba_hex(STATUS_ORANGE, 0.45)
-        } else {
-            rgba_hex(BORDER_SUBTLE, 0.95)
-        },
-    );
-    layer.push_text(
-        atlas,
-        mute_lbl,
-        mute_r[0] + 8.,
-        text_y_centered(mute_r[1], mute_r[3], 11.),
-        11.,
-        if c.muted {
-            STATUS_ORANGE
-        } else if mute_hov {
-            TEXT_PRIMARY
-        } else {
-            TEXT_SECONDARY
-        },
-        1.,
-        false,
-        false,
-        None,
-    );
-    hits.push(HitRegion {
-        rect: mute_r,
-        target: HitTarget::NoticeMute,
-    });
-    layer.push_rect(x + 14., y + 41., w - 28., 1., rgba_hex(BORDER_SUBTLE, 0.75));
-    let start = c
-        .selected
-        .saturating_sub(visible / 2)
-        .min(c.items.len().saturating_sub(visible));
-    if c.items.is_empty() {
-        layer.push_text(
-            atlas,
-            super::i18n::t("暂无通知", "No notices"),
-            x + 18.,
-            y + 62.,
-            12.,
-            TEXT_SECONDARY,
-            1.,
-            false,
-            false,
-            None,
-        );
+
+    /// 供无头渲染测试在未经过 CockpitApp 时从 Registry 合成看板卡片。
+    pub fn fallback_board_from_registry(
+        &self,
+        registry: &PaneRegistry,
+        focused: PaneId,
+        current_project: &str,
+    ) -> Vec<BoardCard> {
+        let mut cards: Vec<BoardCard> = registry
+            .iter()
+            .map(|rec| {
+                let unread = self.unread(rec.id);
+                let latest = self.latest_notice_for(rec.id);
+                BoardCard {
+                    pane: rec.id,
+                    project: current_project.to_string(),
+                    in_current_project: true,
+                    focused: rec.id == focused,
+                    hidden: false,
+                    agent: rec.agent,
+                    activity: rec.activity,
+                    title: rec.display_title().to_string(),
+                    model_name: rec.model_name.clone(),
+                    context: rec.context.clone(),
+                    last_active_ms: rec.last_active_ms,
+                    unread,
+                    notice_kind: latest.map(|n| n.kind),
+                    notice_time: latest.map(|n| n.time),
+                    lane: BoardCard::classify(rec.activity, unread),
+                }
+            })
+            .collect();
+        cards.sort_by_key(BoardCard::sort_key);
+        cards
     }
-    for (i, n) in c.items.iter().enumerate().skip(start).take(visible) {
-        let top = y + 46. + 49. * (i - start) as f32;
-        let r = [x + 9., top, w - 18., 47.];
-        if i == c.selected || point_in_rect(ui.hover_pos, r) {
-            let row_y = top + if i == c.selected { ui.menu_motion.offset(i, i - start, visible, 49.) } else { 0. };
-            layer.push_gradient_rect(
-                r[0],
-                row_y,
-                r[2],
-                47.,
-                7.,
-                if i == c.selected { rgba_hex(ACCENT_PRIMARY, 0.2) } else { rgba_hex(BG_HOVER, 0.72) },
-                if i == c.selected { rgba_hex(ACCENT_PRIMARY, 0.11) } else { rgba_hex(BG_HOVER, 0.55) },
-                if i == c.selected { 1. } else { 0. },
-                if i == c.selected { rgba_hex(ACCENT_PRIMARY, 0.35) } else { [0.; 4] },
-                if i == c.selected { 0.05 } else { 0. },
-            );
-            if i == c.selected {
-                layer.push_rounded_rect(r[0] + 1., row_y + 9., 2.5, 29., 1.25, rgba_hex(ACCENT_PRIMARY, 0.95), 0., [0.; 4]);
+
+    fn latest_notice_for(&self, id: PaneId) -> Option<&Notice> {
+        self.items
+            .iter()
+            .filter(|n| n.pane == id && n.unread)
+            .min_by_key(|n| n.kind.priority())
+            .or_else(|| self.items.iter().find(|n| n.pane == id))
+    }
+
+    fn reclassify_board(&mut self) {
+        let prev_pane = self.selected_pane();
+        let notices: HashMap<PaneId, (bool, Option<Kind>, Option<u64>)> = self
+            .board
+            .iter()
+            .map(|c| {
+                let latest = self.latest_notice_for(c.pane);
+                (
+                    c.pane,
+                    (
+                        self.unread(c.pane),
+                        latest.map(|n| n.kind),
+                        latest.map(|n| n.time),
+                    ),
+                )
+            })
+            .collect();
+        for card in &mut self.board {
+            if let Some(&(unread, kind, time)) = notices.get(&card.pane) {
+                card.unread = unread;
+                card.notice_kind = kind;
+                card.notice_time = time;
+                card.lane = BoardCard::classify(card.activity, unread);
             }
         }
-        if n.unread {
-            layer.push_rounded_rect(
-                x + 19.,
-                top + 20.,
-                7.,
-                7.,
-                3.5,
-                rgba_hex(n.kind.color(), 1.),
-                0.,
-                [0.; 4],
-            );
-        }
-        layer.push_text(
-            atlas,
-            &n.title(),
-            x + 36.,
-            top + 6.,
-            12.,
-            TEXT_PRIMARY,
-            1.,
-            false,
-            true,
-            Some(w - 124.),
-        );
-        layer.push_text(
-            atlas,
-            &n.body(),
-            x + 36.,
-            top + 25.,
-            11.5,
-            n.kind.color(),
-            1.,
-            false,
-            false,
-            Some(w - 48.),
-        );
-        let mins = now.saturating_sub(n.time) / 60000;
-        let ago = if mins == 0 {
-            super::i18n::t("刚刚", "now").into()
-        } else if mins < 60 {
-            if super::i18n::is_en() { format!("{mins}m ago") } else { format!("{mins} 分钟前") }
-        } else if super::i18n::is_en() {
-            format!("{}h ago", mins / 60)
-        } else {
-            format!("{} 小时前", mins / 60)
-        };
-        layer.push_text(
-            atlas,
-            &ago,
-            x + w - 78.,
-            top + 15.,
-            11.,
-            TEXT_MUTED,
-            1.,
-            false,
-            false,
-            None,
-        );
-        hits.push(HitRegion {
-            rect: r,
-            target: HitTarget::NoticeJump(n.pane),
-        });
+        self.board.sort_by_key(BoardCard::sort_key);
+        self.restore_selection(prev_pane);
     }
-    super::menu::footer(layer, atlas, ui, hits, [x, y + h, w]);
+
+    fn restore_selection(&mut self, prev_pane: Option<PaneId>) {
+        if let Some(id) = prev_pane {
+            let cur_cards = self.lane_cards(self.active_lane);
+            if let Some(idx) = cur_cards.iter().position(|c| c.pane == id) {
+                self.lane_cursor[self.active_lane.index()] = idx;
+                self.clamp_board_cursors();
+                return;
+            }
+        }
+        self.clamp_board_cursors();
+    }
+
+    fn clamp_board_cursors(&mut self) {
+        for lane in Lane::ALL {
+            let len = self.lane_count(lane);
+            let cur = &mut self.lane_cursor[lane.index()];
+            if len == 0 {
+                *cur = 0;
+            } else if *cur >= len {
+                *cur = len - 1;
+            }
+        }
+    }
+
+    fn focus_first_non_empty_lane(&mut self) {
+        for lane in Lane::TOP {
+            if self.lane_count(lane) > 0 {
+                self.active_lane = lane;
+                self.clamp_board_cursors();
+                return;
+            }
+        }
+        if self.lane_count(Lane::Read) > 0 {
+            self.active_lane = Lane::Read;
+            self.read_expanded = true;
+        } else {
+            self.active_lane = Lane::Action;
+        }
+        self.clamp_board_cursors();
+    }
+
+    fn card_in_scope(&self, card: &BoardCard) -> bool {
+        self.scope == Scope::All || card.in_current_project
+    }
+
+    pub fn lane_cards(&self, lane: Lane) -> Vec<&BoardCard> {
+        self.board
+            .iter()
+            .filter(|c| c.lane == lane && self.card_in_scope(c))
+            .collect()
+    }
+
+    pub fn lane_count(&self, lane: Lane) -> usize {
+        self.board
+            .iter()
+            .filter(|c| c.lane == lane && self.card_in_scope(c))
+            .count()
+    }
+
+    #[cfg(test)]
+    pub fn summary(&self) -> BoardSummary {
+        summarize_cards(self.board.iter().filter(|c| self.card_in_scope(c)))
+    }
+
+    pub fn global_summary(&self) -> BoardSummary {
+        summarize_cards(self.board.iter())
+    }
+
+    pub fn selected_pane(&self) -> Option<PaneId> {
+        match self.view {
+            ViewMode::Events => self.items.get(self.selected).map(|n| n.pane),
+            ViewMode::Board => {
+                let cards = self.lane_cards(self.active_lane);
+                let idx = self.lane_cursor[self.active_lane.index()];
+                cards
+                    .get(idx)
+                    .or_else(|| cards.first())
+                    .map(|c| c.pane)
+                    .or_else(|| {
+                        Lane::ALL
+                            .into_iter()
+                            .find_map(|l| self.lane_cards(l).first().map(|c| c.pane))
+                    })
+            }
+        }
+    }
+
+    pub fn active_row(&self) -> usize {
+        match self.view {
+            ViewMode::Events => self.selected,
+            ViewMode::Board => self.lane_cursor[self.active_lane.index()],
+        }
+    }
+
+    pub fn move_vertical(&mut self, delta: isize, wide: bool) {
+        if self.view == ViewMode::Events {
+            self.step(delta);
+            return;
+        }
+        let lane = self.active_lane;
+        let len = self.lane_count(lane);
+        if wide && lane == Lane::Read {
+            if delta < 0 {
+                // 从已读抽屉按 k 回到上方非空栏
+                let back = Lane::TOP
+                    .into_iter()
+                    .find(|&l| self.lane_count(l) > 0)
+                    .unwrap_or(Lane::Action);
+                self.active_lane = back;
+                self.clamp_board_cursors();
+            } else if len > 0 {
+                let idx = self.lane_cursor[lane.index()];
+                self.lane_cursor[lane.index()] = idx.saturating_add_signed(delta).min(len - 1);
+            }
+            return;
+        }
+        if len == 0 {
+            if wide && delta > 0 && self.lane_count(Lane::Read) > 0 {
+                self.active_lane = Lane::Read;
+                self.read_expanded = true;
+                self.lane_cursor[Lane::Read.index()] = 0;
+            }
+            return;
+        }
+        let cur = self.lane_cursor[lane.index()];
+        if wide && delta > 0 && cur + 1 >= len && self.lane_count(Lane::Read) > 0 && self.read_expanded {
+            self.active_lane = Lane::Read;
+            self.lane_cursor[Lane::Read.index()] = 0;
+            return;
+        }
+        self.lane_cursor[lane.index()] = cur.saturating_add_signed(delta).min(len - 1);
+    }
+
+    pub fn move_horizontal(&mut self, delta: isize, wide: bool) {
+        if self.view == ViewMode::Events || delta == 0 {
+            return;
+        }
+        // 宽屏展开底部已读抽屉时，h/l 在已读卡片之间横向切换
+        if wide && self.active_lane == Lane::Read {
+            let len = self.lane_count(Lane::Read);
+            if len > 0 {
+                let cur = self.lane_cursor[Lane::Read.index()];
+                self.lane_cursor[Lane::Read.index()] =
+                    cur.saturating_add_signed(delta).min(len - 1);
+            }
+            return;
+        }
+        let max_idx = if wide { 2 } else { 3 };
+        let next = (self.active_lane.index() as isize + delta).clamp(0, max_idx as isize) as usize;
+        self.active_lane = Lane::from_index(next);
+        if self.active_lane == Lane::Read {
+            self.read_expanded = true;
+        }
+        self.clamp_board_cursors();
+    }
+
+    pub fn cycle_lane(&mut self, backwards: bool) {
+        if self.view == ViewMode::Events {
+            self.step(if backwards { -1 } else { 1 });
+            return;
+        }
+        let step = if backwards { 3 } else { 1 };
+        let cur = self.active_lane.index();
+        for offset in 1..=4 {
+            let cand = Lane::from_index((cur + offset * step) % 4);
+            if self.lane_count(cand) > 0 || offset == 4 {
+                self.select_lane(cand);
+                return;
+            }
+        }
+    }
+
+    pub fn select_lane(&mut self, lane: Lane) {
+        self.view = ViewMode::Board;
+        self.active_lane = lane;
+        if lane == Lane::Read {
+            self.read_expanded = true;
+        }
+        self.clamp_board_cursors();
+    }
+
+    pub fn jump_edge(&mut self, end: bool) {
+        match self.view {
+            ViewMode::Events => {
+                self.selected = if end {
+                    self.items.len().saturating_sub(1)
+                } else {
+                    0
+                };
+            }
+            ViewMode::Board => {
+                let len = self.lane_count(self.active_lane);
+                self.lane_cursor[self.active_lane.index()] = if end {
+                    len.saturating_sub(1)
+                } else {
+                    0
+                };
+            }
+        }
+    }
+
+    pub fn half_page(&mut self, down: bool, wide: bool) {
+        self.move_vertical(if down { 4 } else { -4 }, wide);
+    }
+
+    pub fn toggle_scope(&mut self) {
+        self.scope = match self.scope {
+            Scope::All => Scope::Current,
+            Scope::Current => Scope::All,
+        };
+        if self.lane_count(self.active_lane) == 0 {
+            self.focus_first_non_empty_lane();
+        } else {
+            self.clamp_board_cursors();
+        }
+    }
+
+    pub fn toggle_read_drawer(&mut self) {
+        self.read_expanded = !self.read_expanded;
+        if self.read_expanded && self.lane_count(Lane::Read) > 0 && self.lane_count(self.active_lane) == 0 {
+            self.active_lane = Lane::Read;
+        } else if !self.read_expanded && self.active_lane == Lane::Read {
+            self.active_lane = Lane::TOP
+                .into_iter()
+                .find(|&l| self.lane_count(l) > 0)
+                .unwrap_or(Lane::Action);
+        }
+        self.clamp_board_cursors();
+    }
+
+    pub fn toggle_view(&mut self) {
+        self.view = match self.view {
+            ViewMode::Board => ViewMode::Events,
+            ViewMode::Events => ViewMode::Board,
+        };
+        if self.view == ViewMode::Events {
+            self.step(0);
+        } else if self.lane_count(self.active_lane) == 0 {
+            self.focus_first_non_empty_lane();
+        }
+    }
 }
 
-impl Center {
-    pub fn read_all(&mut self) {
-        for n in &mut self.items {
-            n.unread = false;
+pub fn summarize_cards<'a>(cards: impl Iterator<Item = &'a BoardCard>) -> BoardSummary {
+    let mut s = BoardSummary::default();
+    for c in cards {
+        match c.lane {
+            Lane::Action => match c.activity {
+                State::WaitingConfirm => s.approvals += 1,
+                State::WaitingInput => s.questions += 1,
+                _ => s.errors += 1,
+            },
+            Lane::Unread => s.unread += 1,
+            Lane::Running => s.running += 1,
+            Lane::Read => s.read += 1,
         }
-        self.popup_until = 0;
     }
+    s
 }
 
 // 使用独立线程等待桌面按钮，避免阻塞渲染或占用推理运行时。
@@ -531,6 +908,27 @@ mod tests {
     use super::*;
     const PI: AgentKind = AgentKind::Pi;
     const P: PaneId = PaneId(1);
+
+    fn card(id: u32, project: &str, current: bool, agent: AgentKind, activity: State, ts: u64) -> BoardCard {
+        BoardCard {
+            pane: PaneId(id),
+            project: project.into(),
+            in_current_project: current,
+            focused: false,
+            hidden: false,
+            agent,
+            activity,
+            title: format!("任务 {id}"),
+            model_name: "sonnet-4".into(),
+            context: ContextUsage::default(),
+            last_active_ms: ts,
+            unread: false,
+            notice_kind: None,
+            notice_time: None,
+            lane: Lane::Read,
+        }
+    }
+
     #[test]
     fn stable_return_to_editor_only() {
         let mut c = Center::default();
@@ -550,6 +948,7 @@ mod tests {
         assert_eq!(c.observe(P, PI, State::Idle, 8000), None);
         assert_eq!(c.observe(P, AgentKind::Shell, State::Error, 9000), None);
     }
+
     #[test]
     fn duplicate_prompts_and_failed_turns() {
         let mut c = Center::default();
@@ -565,6 +964,7 @@ mod tests {
             assert_eq!(c.observe(P, PI, State::Idle, 5000), None);
         }
     }
+
     #[test]
     fn mute_viewed_and_jump_priority() {
         let mut c = Center::default();
@@ -580,6 +980,7 @@ mod tests {
         c.read_all();
         assert_eq!(c.next(), None);
     }
+
     #[test]
     fn quota_threshold_and_reset() {
         let mut c = Center::default();
@@ -598,5 +999,71 @@ mod tests {
         assert!(!c.quota(PI, &q, 11000));
         q.windows[0].resets_at_unix_sec = 100;
         assert!(c.quota(PI, &q, 12000));
+    }
+
+    #[test]
+    fn board_lanes_vim_navigation_and_manual_unread() {
+        let mut c = Center::default();
+        c.push(PaneId(2), AgentKind::Claude, Kind::Confirm, 1000, false);
+        c.push(PaneId(3), AgentKind::Codex, Kind::Ready, 2000, false);
+        c.sync_board(vec![
+            card(1, "nlsh-gui", true, AgentKind::Shell, State::Idle, 500),
+            card(2, "nlsh-gui", true, AgentKind::Claude, State::WaitingConfirm, 1000),
+            card(3, "api", false, AgentKind::Codex, State::Idle, 2000),
+            card(4, "nlsh-gui", true, AgentKind::Agy, State::WaitingInput, 1500),
+            card(5, "web", false, AgentKind::Pi, State::Thinking, 1800),
+        ]);
+
+        let sum = c.summary();
+        assert_eq!(sum.approvals, 1);
+        assert_eq!(sum.questions, 1);
+        assert_eq!(sum.unread, 1);
+        assert_eq!(sum.running, 1);
+        assert_eq!(sum.read, 1);
+
+        // 打开看板默认落在最高优的 Action 栏，且待审批排在待回答前
+        c.open_board();
+        assert_eq!(c.active_lane, Lane::Action);
+        assert_eq!(c.selected_pane(), Some(PaneId(2)));
+
+        // Vim j / k / g / G
+        c.move_vertical(1, true);
+        assert_eq!(c.selected_pane(), Some(PaneId(4)));
+        c.jump_edge(false);
+        assert_eq!(c.selected_pane(), Some(PaneId(2)));
+        c.jump_edge(true);
+        assert_eq!(c.selected_pane(), Some(PaneId(4)));
+
+        // Vim l / h 跨栏移动
+        c.move_horizontal(1, true);
+        assert_eq!(c.active_lane, Lane::Unread);
+        assert_eq!(c.selected_pane(), Some(PaneId(3)));
+        c.move_horizontal(1, true);
+        assert_eq!(c.active_lane, Lane::Running);
+        assert_eq!(c.selected_pane(), Some(PaneId(5)));
+        c.move_horizontal(-2, true);
+        assert_eq!(c.active_lane, Lane::Action);
+
+        // 即使把待审批标为已读，只要状态仍为 WaitingConfirm，仍留在 Action 栏
+        assert!(!c.toggle_read(PaneId(2), false));
+        assert!(!c.unread(PaneId(2)));
+        assert_eq!(c.lane_count(Lane::Action), 2);
+
+        // 手动把已读空闲面板 p1 标为未读（聚焦态延迟自动消未读）
+        assert!(c.toggle_read(PaneId(1), true));
+        assert!(c.unread(PaneId(1)));
+        assert_eq!(c.lane_count(Lane::Unread), 2);
+        c.focus_read(PaneId(1));
+        assert!(c.unread(PaneId(1))); // 仍保持未读
+        c.focus_read(PaneId(2)); // 离开 p1
+        c.focus_read(PaneId(1)); // 再次切回 p1 -> 自动标为已读
+        assert!(!c.unread(PaneId(1)));
+
+        // 工程筛选：仅当前工程
+        c.toggle_scope();
+        assert_eq!(c.scope, Scope::Current);
+        assert_eq!(c.lane_count(Lane::Unread), 0); // p3 属于 api 工程
+        assert_eq!(c.lane_count(Lane::Running), 0); // p5 属于 web 工程
+        assert_eq!(c.lane_count(Lane::Action), 2);
     }
 }

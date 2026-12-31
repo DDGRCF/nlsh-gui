@@ -76,7 +76,7 @@ impl Menu {
         ((mods.is_empty() || mods == ModifiersState::SHIFT) && (c == "H" || c == "?"))
             || (mods.is_empty()
                 && c == "h"
-                && matches!(self, Projects | Notices | Run | Share | Trust | Diff))
+                && matches!(self, Projects | Run | Share | Trust | Diff))
     }
     fn actions(self, ui: &UiState, _layout: &nlsh_layout::LayoutTree) -> Shortcuts {
         let keys = self.more(ui);
@@ -104,6 +104,10 @@ impl Menu {
         {
             return true;
         }
+        if self == Notices && mods == ModifiersState::SHIFT {
+            return matches!(k, Key::Character(c) if matches!(c.as_str(), "G" | "g" | "R" | "r"))
+                || matches!(k, Key::Named(NamedKey::Tab));
+        }
         if mods == ModifiersState::CONTROL {
             return match k {
                 Key::Character(c) if c == "v" => {
@@ -117,6 +121,7 @@ impl Menu {
                 Key::Character(c) if c == "f" => self == Files,
                 Key::Character(c) if c == "a" => matches!(self, Edit | Handoff | Files | Search),
                 Key::Character(c) if c == "n" || c == "p" => self == Search,
+                Key::Character(c) if (c == "d" || c == "u") => self == Notices,
                 Key::Named(NamedKey::Enter) => self == Files && ui.model_available,
                 _ => false,
             };
@@ -125,13 +130,18 @@ impl Menu {
             return false;
         }
         match k {
-            Key::Named(NamedKey::PageUp | NamedKey::PageDown) => matches!(self, Git | Diff),
+            Key::Named(NamedKey::PageUp | NamedKey::PageDown) => matches!(self, Git | Diff | Notices),
             Key::Named(NamedKey::ArrowUp | NamedKey::ArrowDown) => self == Handoff,
             Key::Named(NamedKey::Backspace) => self == Picker,
             Key::Named(NamedKey::Enter) => matches!(self, Diff | Files),
-            Key::Named(NamedKey::Tab) => matches!(self, Settings | Files),
-            Key::Named(NamedKey::Space) => self == Git,
-            Key::Character(c) if c == " " => self == Git,
+            Key::Named(NamedKey::Tab) => matches!(self, Settings | Files | Notices),
+            Key::Named(NamedKey::Space) => matches!(self, Git | Notices),
+            Key::Character(c) if c == " " => matches!(self, Git | Notices),
+            Key::Character(c)
+                if self == Notices && matches!(c.as_str(), "1" | "2" | "3" | "4") =>
+            {
+                true
+            }
             Key::Character(c)
                 if self == Picker && c.len() == 1 && c.as_bytes()[0].is_ascii_digit() =>
             {
@@ -153,8 +163,7 @@ impl Menu {
             Files => &[("j/k", "移动"), ("Space", "多选")],
             Projects => &[("j/k", "移动"), ("Enter", "打开")],
             Picker => &[("j/k", "移动"), ("Enter", "切换")],
-            Notices if ui.notices.items.is_empty() => &[("m", "免打扰"), ("Esc", "关闭")],
-            Notices => &[("j/k", "移动"), ("Enter", "跳转")],
+            Notices => &[("hjkl", "移动"), ("Enter", "跳转"), ("r", "已读/未读")],
             Settings => &[("j/k", "移动"), ("h/l", "调整"), ("Enter", "保存")],
             Git if ui.git_picker.as_ref().is_some_and(|g| g.indices.is_empty()) => {
                 &[("输入", "筛选"), ("Esc", "关闭")]
@@ -202,9 +211,17 @@ impl Menu {
                 ("f", "分叉"),
                 ("h", "交接工作"),
             ],
-            Notices if ui.notices.items.is_empty() => &[],
-            Notices if ui.notices.count() == 0 => &[("m", "切换免打扰")],
-            Notices => &[("m", "切换免打扰"), ("a", "全部已读")],
+            Notices => &[
+                ("1–4", "切换分区"),
+                ("g / G", "首项 / 末项"),
+                ("Ctrl+D / U", "向下 / 向上翻页"),
+                ("p", "全部 / 当前工程"),
+                ("o", "展开 / 折叠已读"),
+                ("t", "看板 / 事件流"),
+                ("R / a", "全部标为已读"),
+                ("m", "切换免打扰"),
+                ("q", "关闭看板"),
+            ],
             Settings if ui.settings.as_ref().is_some_and(|e| e.model_locked) => {
                 &[("Tab", "下一项")]
             }
@@ -283,7 +300,7 @@ impl Motion {
             Projects => ui.projects.selected.unwrap_or_default(),
             Picker => ui.picker.as_ref().unwrap().index(),
             Settings => ui.settings.as_ref().unwrap().row,
-            Notices => ui.notices.selected,
+            Notices => ui.notices.active_row(),
             Git => ui.git_picker.as_ref().unwrap().selected,
             Run | Share => ui.runs.menu().1,
             _ => 0,
@@ -611,7 +628,12 @@ mod tests {
         assert!(!accepts("r"));
         assert!(accepts("n"));
         assert!(!accepts("x"));
-        assert!(Notices.more(&ui).is_empty());
+        assert!(!Notices.more(&ui).is_empty());
+        assert!(!Notices.help_key(&ui, &Key::Character("h".into()), ModifiersState::empty()));
+        assert!(Notices.help_key(&ui, &Key::Character("H".into()), ModifiersState::SHIFT));
+        assert!(Notices.help_action(&ui, &layout, &Key::Character("g".into()), ModifiersState::empty()));
+        assert!(Notices.help_action(&ui, &layout, &Key::Character("G".into()), ModifiersState::SHIFT));
+        assert!(Notices.help_action(&ui, &layout, &Key::Character("d".into()), ModifiersState::CONTROL));
         assert!(Share.more(&ui).is_empty());
         assert_eq!(Run.actions(&ui, &layout), &[("b", "切换底部停靠")]);
         assert!(Trust.more(&ui).is_empty());

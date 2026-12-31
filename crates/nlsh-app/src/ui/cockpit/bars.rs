@@ -113,6 +113,80 @@ pub(super) fn render_top_bar(
         {
             continue;
         }
+        // 看板顶栏入口：有待审批/待回答/报错/未读且宽度充裕时，展开为紧凑微状态胶囊。
+        if matches!(target, HitTarget::NoticeToggle) {
+            let sum = ui.notices.global_summary();
+            let mut chips: Vec<(u32, String)> = Vec::new();
+            if sum.approvals > 0 {
+                chips.push((STATUS_ORANGE, sum.approvals.to_string()));
+            }
+            if sum.questions > 0 {
+                chips.push((ACCENT_BASH, sum.questions.to_string()));
+            }
+            if sum.errors > 0 {
+                chips.push((STATUS_RED, sum.errors.to_string()));
+            }
+            let unread_cnt = sum.unread.max(if sum.action_total() == 0 { ui.notices.count() } else { 0 });
+            if unread_cnt > 0 {
+                chips.push((STATUS_GREEN, unread_cnt.to_string()));
+            }
+            if !chips.is_empty() && rx > 280. {
+                let mut chips_w = 0.0_f32;
+                for (_, s) in &chips {
+                    chips_w += 10.0 + atlas.measure_text_width_bold(s, 10.5, true, true) + 6.0;
+                }
+                let pill_w = 26.0 + chips_w + 4.0;
+                rx -= pill_w + 2.0;
+                let r = [rx, btn_y, pill_w, btn_h];
+                let hover = point_in_rect(ui.hover_pos, r);
+                let active = ui.notices.open;
+                let lead_col = chips[0].0;
+                let tint = if active { ACCENT_PRIMARY } else if hover { TEXT_PRIMARY } else { lead_col };
+                layer.push_rounded_rect(
+                    r[0],
+                    r[1],
+                    r[2],
+                    r[3],
+                    6.0,
+                    rgba_hex(
+                        if active { ACCENT_PRIMARY } else { lead_col },
+                        if active { 0.20 } else if hover { 0.18 } else { 0.11 },
+                    ),
+                    0.75,
+                    rgba_hex(
+                        if active { ACCENT_PRIMARY } else { lead_col },
+                        if active || hover { 0.48 } else { 0.28 },
+                    ),
+                );
+                let (bx, by) = (r[0] + 13.0, TOP_BAR_H * 0.5);
+                let ink = rgba_hex(tint, 1.0);
+                let clear = [0.0; 4];
+                layer.push_rounded_rect(bx - 4.5, by - 5.5, 9.0, 9.0, 3.5, clear, 1.25, ink);
+                layer.push_rounded_rect(bx - 6.0, by + 2.8, 12.0, 1.4, 0.7, ink, 0.0, clear);
+                layer.push_rounded_rect(bx - 1.4, by + 5.4, 2.8, 1.4, 0.7, ink, 0.0, clear);
+                let mut cx = r[0] + 25.0;
+                for (col, s) in &chips {
+                    layer.push_rounded_rect(cx, by - 3.0, 6.0, 6.0, 3.0, rgba_hex(*col, 1.0), 0.0, clear);
+                    cx += 9.0;
+                    let sw = atlas.measure_text_width_bold(s, 10.5, true, true);
+                    layer.push_text(
+                        atlas,
+                        s,
+                        cx,
+                        text_y_centered(btn_y, btn_h, 10.5),
+                        10.5,
+                        if active || hover { TEXT_PRIMARY } else { *col },
+                        1.0,
+                        true,
+                        true,
+                        None,
+                    );
+                    cx += sw + 7.0;
+                }
+                hits.push(HitRegion { rect: r, target });
+                continue;
+            }
+        }
         rx -= 30.;
         let r = [rx, btn_y, 28., btn_h];
         let hover = point_in_rect(ui.hover_pos, r);
@@ -165,14 +239,26 @@ pub(super) fn render_top_bar(
                 layer.push_rounded_rect(x - 5., y - 6., 10., 10., 4., clear, 1.3, ink);
                 layer.push_rounded_rect(x - 7., y + 3., 14., 1.5, 0.75, ink, 0., clear);
                 layer.push_rounded_rect(x - 1.5, y + 6., 3., 1.5, 0.75, ink, 0., clear);
-                if ui.notices.count() > 0 {
+                let sum = ui.notices.global_summary();
+                let dot_col = if sum.approvals > 0 {
+                    Some(STATUS_ORANGE)
+                } else if sum.questions > 0 {
+                    Some(ACCENT_BASH)
+                } else if sum.errors > 0 {
+                    Some(STATUS_RED)
+                } else if sum.unread > 0 || ui.notices.count() > 0 {
+                    Some(STATUS_GREEN)
+                } else {
+                    None
+                };
+                if let Some(col) = dot_col {
                     layer.push_rounded_rect(
                         x + 2.,
                         y - 9.,
                         7.,
                         7.,
                         3.5,
-                        rgba_hex(STATUS_AMBER, 1.),
+                        rgba_hex(col, 1.),
                         1.,
                         rgba_hex(BG_L0, 1.),
                     );

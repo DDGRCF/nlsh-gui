@@ -140,19 +140,36 @@ pub(super) fn render(
             Tip::Lock => crate::ui::i18n::t("锁定快捷键    Alt+M", "Lock keys    Alt+M").into(),
             Tip::New => crate::ui::i18n::t("新建面板    Alt+A", "New pane    Alt+A").into(),
             Tip::Settings => crate::ui::i18n::t("设置    Ctrl+,", "Settings    Ctrl+,").into(),
-            Tip::Notices if ui.notices.count() > 0 => {
-                if crate::ui::i18n::is_en() {
-                    format!("{} unread notices    Alt+N", ui.notices.count())
+            Tip::Notices => {
+                let sum = ui.notices.global_summary();
+                let en = crate::ui::i18n::is_en();
+                let mut parts: Vec<String> = Vec::new();
+                if sum.approvals > 0 {
+                    parts.push(if en { format!("{} approval", sum.approvals) } else { format!("待审批 {}", sum.approvals) });
+                }
+                if sum.questions > 0 {
+                    parts.push(if en { format!("{} answer", sum.questions) } else { format!("待回答 {}", sum.questions) });
+                }
+                if sum.errors > 0 {
+                    parts.push(if en { format!("{} error", sum.errors) } else { format!("报错 {}", sum.errors) });
+                }
+                let unread = sum.unread.max(if sum.action_total() == 0 { ui.notices.count() } else { 0 });
+                if unread > 0 {
+                    parts.push(if en { format!("{unread} unread") } else { format!("未读 {unread}") });
+                }
+                if !parts.is_empty() {
+                    let prefix = if en { "Board" } else { "看板" };
+                    format!("{prefix} · {}    Alt+N", parts.join(" · "))
+                } else if ui.notices.muted {
+                    crate::ui::i18n::t("任务看板 · 免打扰    Alt+N", "Task Board · Muted    Alt+N").into()
                 } else {
-                    format!("{} 条未读通知    Alt+N", ui.notices.count())
+                    crate::ui::i18n::t("任务看板    Alt+N", "Task Board    Alt+N").into()
                 }
             }
-            Tip::Notices if ui.notices.muted => crate::ui::i18n::t("通知 · 免打扰    Alt+N", "Notices · Muted    Alt+N").into(),
-            Tip::Notices => crate::ui::i18n::t("通知    Alt+N", "Notices    Alt+N").into(),
             Tip::History(_) => unreachable!(),
         };
         let w = atlas.measure_text_width(&text, 11.5, false) + 22.;
-        let x = (hit.rect[0] + 14. - w / 2.).clamp(6., (ui.width - w - 6.).max(6.));
+        let x = (hit.rect[0] + hit.rect[2] * 0.5 - w / 2.).clamp(6., (ui.width - w - 6.).max(6.));
         let y = TOP_BAR_H + 4.;
         let layer = draw.add_layer(None);
         layer.push_drop_shadow(x, y, w, 28., 7., 12., 5., rgba_hex(0, 0.45));

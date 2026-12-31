@@ -114,6 +114,33 @@ impl CockpitApp {
         }
     }
 
+    pub(in crate::ui::controller) fn sync_notice_board(&mut self) {
+        let mut cards = Vec::with_capacity(self.panes.len());
+        for (id, project, in_current, hidden) in self.board_pane_memberships() {
+            let Some(rec) = self.registry.get(id) else {
+                continue;
+            };
+            cards.push(notices::BoardCard {
+                pane: id,
+                project,
+                in_current_project: in_current,
+                focused: in_current && id == self.layout.focused,
+                hidden,
+                agent: rec.agent,
+                activity: rec.activity,
+                title: rec.display_title().to_string(),
+                model_name: rec.model_name.clone(),
+                context: rec.context.clone(),
+                last_active_ms: rec.last_active_ms,
+                unread: false,
+                notice_kind: None,
+                notice_time: None,
+                lane: notices::Lane::Read,
+            });
+        }
+        self.ui.notices.sync_board(cards);
+    }
+
     pub(in crate::ui::controller) fn jump_notice(&mut self, pane: PaneId) {
         self.ui.explorer.close();
         self.ui.notices.open = false;
@@ -133,6 +160,7 @@ impl CockpitApp {
     pub(in crate::ui::controller) fn notice_key(&mut self, key: &Key, alt: bool, shift: bool, repeat: bool) -> bool {
         if alt && matches!(key, Key::Character(c) if c.eq_ignore_ascii_case("n")) {
             if repeat { return true; }
+            self.sync_notice_board();
             if shift {
                 if let Some(id) = self.ui.notices.next() {
                     self.jump_notice(id);
@@ -149,21 +177,61 @@ impl CockpitApp {
             }
             return true;
         }
-        let center = &mut self.ui.notices;
-        if !center.open { return false; }
+        if !self.ui.notices.open { return false; }
+        let ctrl = self.mods.control_key();
+        let wide = self.ui.width >= 820.0;
+        if ctrl {
+            match key {
+                Key::Character(c) if c.eq_ignore_ascii_case("d") => self.ui.notices.half_page(true, wide),
+                Key::Character(c) if c.eq_ignore_ascii_case("u") => self.ui.notices.half_page(false, wide),
+                _ => {}
+            }
+            return true;
+        }
         match key {
-            Key::Named(NamedKey::Escape) => center.open = false,
-            Key::Named(NamedKey::ArrowUp) => center.step(-1),
-            Key::Named(NamedKey::ArrowDown) => center.step(1),
+            Key::Named(NamedKey::Escape) => self.ui.notices.open = false,
+            Key::Named(NamedKey::ArrowUp) => self.ui.notices.move_vertical(-1, wide),
+            Key::Named(NamedKey::ArrowDown) => self.ui.notices.move_vertical(1, wide),
+            Key::Named(NamedKey::ArrowLeft) => self.ui.notices.move_horizontal(-1, wide),
+            Key::Named(NamedKey::ArrowRight) => self.ui.notices.move_horizontal(1, wide),
+            Key::Named(NamedKey::Home) => self.ui.notices.jump_edge(false),
+            Key::Named(NamedKey::End) => self.ui.notices.jump_edge(true),
+            Key::Named(NamedKey::PageDown) => self.ui.notices.half_page(true, wide),
+            Key::Named(NamedKey::PageUp) => self.ui.notices.half_page(false, wide),
+            Key::Named(NamedKey::Tab) => self.ui.notices.cycle_lane(shift),
+            Key::Named(NamedKey::Space) if !repeat => self.ui.notices.toggle_read_drawer(),
             Key::Named(NamedKey::Enter) => {
-                if let Some(pane) = center.items.get(center.selected).map(|n| n.pane) {
+                if let Some(pane) = self.ui.notices.selected_pane() {
                     self.jump_notice(pane);
                 }
             }
-            Key::Character(c) if c == "j" => center.step(1),
-            Key::Character(c) if c == "k" => center.step(-1),
-            Key::Character(c) if c.eq_ignore_ascii_case("m") && !repeat => center.muted = !center.muted,
-            Key::Character(c) if c.eq_ignore_ascii_case("a") => center.read_all(),
+            Key::Character(c) => match c.as_str() {
+                "q" if !repeat => self.ui.notices.open = false,
+                "j" => self.ui.notices.move_vertical(1, wide),
+                "k" => self.ui.notices.move_vertical(-1, wide),
+                "h" => self.ui.notices.move_horizontal(-1, wide),
+                "l" => self.ui.notices.move_horizontal(1, wide),
+                "g" if !shift => self.ui.notices.jump_edge(false),
+                "G" => self.ui.notices.jump_edge(true),
+                "g" if shift => self.ui.notices.jump_edge(true),
+                "1" => self.ui.notices.select_lane(notices::Lane::Action),
+                "2" => self.ui.notices.select_lane(notices::Lane::Unread),
+                "3" => self.ui.notices.select_lane(notices::Lane::Running),
+                "4" => self.ui.notices.select_lane(notices::Lane::Read),
+                "r" if !shift && !repeat => {
+                    if let Some(pane) = self.ui.notices.selected_pane() {
+                        let focused = pane == self.layout.focused;
+                        self.ui.notices.toggle_read(pane, focused);
+                    }
+                }
+                "R" | "a" | "A" if !repeat => self.ui.notices.read_all(),
+                "r" if shift && !repeat => self.ui.notices.read_all(),
+                "p" | "P" if !repeat => self.ui.notices.toggle_scope(),
+                "o" | "O" | " " if !repeat => self.ui.notices.toggle_read_drawer(),
+                "t" | "T" if !repeat => self.ui.notices.toggle_view(),
+                "m" | "M" if !repeat => self.ui.notices.muted = !self.ui.notices.muted,
+                _ => {}
+            },
             _ => {}
         }
         true

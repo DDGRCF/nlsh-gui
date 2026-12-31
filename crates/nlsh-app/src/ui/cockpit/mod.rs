@@ -93,6 +93,8 @@ pub enum HitTarget {
     Run(super::controller::runner::Action),
     Projects, ProjectRow(usize), ProjectEdit(&'static str),
     NoticeToggle, NoticeArea, NoticeMute, NoticeJump(PaneId),
+    NoticeToggleRead(PaneId), NoticeReadAll, NoticeScopeToggle, NoticeViewToggle,
+    NoticeLane(usize), NoticeToggleReadDrawer,
     GitOpen, GitArea, GitDiff, GitRow(usize),
     Hosts,
     Palette(Option<usize>),
@@ -1221,7 +1223,7 @@ pub fn render_cockpit(
         hits.clear();
         super::picker::render(&mut draw, atlas, registry, ui, layout, selected, &mut hits);
     } else {
-        super::notices::render(&mut draw, atlas, ui, &mut hits, now_ms);
+        super::notices::render(&mut draw, atlas, registry, layout.focused, ui, &mut hits, now_ms);
         if let Some((msg, accent, until)) = &ui.toast {
             if now_ms < *until && !ui.notices.open && !ui.help_overlay_open && !ui.agent_menu_open {
                 let width = (atlas.measure_text_width(msg, 12., false) + 40.).clamp(160., 420.).min(w - 28.);

@@ -647,3 +647,227 @@ fn sidebar_auto_collapses_on_narrow_windows_and_handoff_renders() {
         }
     }
 }
+
+#[test]
+fn task_board_renders_wide_narrow_and_topbar_badge() {
+    use crate::ui::notices::{BoardCard, Kind, Lane, ViewMode};
+    use nlsh_core::{AgentActivity as State, ContextUsage};
+
+    let mut atlas = GlyphAtlas::new(13.5);
+    let mut layout = LayoutTree::new();
+    let p2 = layout.apply_spawn(nlsh_core::SpawnLayout::Split, Some(nlsh_core::Dir::Right), None, Some(PaneId(1)));
+    let _ = layout.apply_ui(p2, nlsh_core::UiOp::Focus, None, None, None, None);
+    let mut registry = PaneRegistry::new();
+    let mut r1 = nlsh_layout::PaneRecord::new(PaneId(1), "/home/r/Scripts/nlsh-gui".into());
+    r1.agent = AgentKind::Shell;
+    r1.session_title = Some("cargo test".into());
+    registry.insert(r1);
+    let mut r2 = nlsh_layout::PaneRecord::new(p2, "/home/r/Scripts/nlsh-gui".into());
+    r2.agent = AgentKind::Claude;
+    r2.activity = State::WaitingConfirm;
+    r2.session_title = Some("修复布局持久化冲突".into());
+    registry.insert(r2);
+
+    let now = 1_700_000_000_000_u64;
+    let mk_ctx = |used: u64, max: u64| ContextUsage {
+        used_tokens: used,
+        max_tokens: max,
+        percent: ContextUsage::compute_percent(used, max),
+        ..Default::default()
+    };
+    let mut ui = UiState {
+        width: 1280.,
+        height: 800.,
+        sidebar_expanded: true,
+        shell_sidebar: crate::ui::sidebar::collect_shell_sidebar_data(std::path::Path::new(".")),
+        ..Default::default()
+    };
+    ui.notices.push(PaneId(2), AgentKind::Claude, Kind::Confirm, now - 180_000, false);
+    ui.notices.push(PaneId(3), AgentKind::Agy, Kind::Question, now - 45_000, false);
+    ui.notices.push(PaneId(5), AgentKind::Codex, Kind::Ready, now - 120_000, false);
+    ui.notices.toggle_read(PaneId(6), false);
+    ui.notices.sync_board(vec![
+        BoardCard {
+            pane: PaneId(2),
+            project: "nlsh-gui".into(),
+            in_current_project: true,
+            focused: true,
+            hidden: false,
+            agent: AgentKind::Claude,
+            activity: State::WaitingConfirm,
+            title: "修复布局持久化与看板快捷键".into(),
+            model_name: "claude-sonnet-4".into(),
+            context: mk_ctx(84_000, 200_000),
+            last_active_ms: now - 180_000,
+            unread: true,
+            notice_kind: Some(Kind::Confirm),
+            notice_time: Some(now - 180_000),
+            lane: Lane::Action,
+        },
+        BoardCard {
+            pane: PaneId(3),
+            project: "ssh:prod".into(),
+            in_current_project: false,
+            focused: false,
+            hidden: false,
+            agent: AgentKind::Agy,
+            activity: State::WaitingInput,
+            title: "确认线上数据库索引迁移方案".into(),
+            model_name: "gemini-2.5-pro".into(),
+            context: mk_ctx(910_000, 1_000_000),
+            last_active_ms: now - 45_000,
+            unread: true,
+            notice_kind: Some(Kind::Question),
+            notice_time: Some(now - 45_000),
+            lane: Lane::Action,
+        },
+        BoardCard {
+            pane: PaneId(4),
+            project: "api-server".into(),
+            in_current_project: false,
+            focused: false,
+            hidden: false,
+            agent: AgentKind::Pi,
+            activity: State::Error,
+            title: "集成测试连接池超时排查".into(),
+            model_name: "opus-4".into(),
+            context: mk_ctx(64_000, 200_000),
+            last_active_ms: now - 300_000,
+            unread: false,
+            notice_kind: None,
+            notice_time: None,
+            lane: Lane::Action,
+        },
+        BoardCard {
+            pane: PaneId(5),
+            project: "nlsh-gui".into(),
+            in_current_project: true,
+            focused: false,
+            hidden: false,
+            agent: AgentKind::Codex,
+            activity: State::Idle,
+            title: "补齐鉴权中间件边界单测".into(),
+            model_name: "gpt-5".into(),
+            context: mk_ctx(152_000, 200_000),
+            last_active_ms: now - 120_000,
+            unread: true,
+            notice_kind: Some(Kind::Ready),
+            notice_time: Some(now - 120_000),
+            lane: Lane::Unread,
+        },
+        BoardCard {
+            pane: PaneId(6),
+            project: "web-ui".into(),
+            in_current_project: false,
+            focused: false,
+            hidden: false,
+            agent: AgentKind::Claude,
+            activity: State::Idle,
+            title: "重构顶栏微状态胶囊样式".into(),
+            model_name: "claude-sonnet-4".into(),
+            context: mk_ctx(48_000, 200_000),
+            last_active_ms: now - 420_000,
+            unread: true,
+            notice_kind: None,
+            notice_time: None,
+            lane: Lane::Unread,
+        },
+        BoardCard {
+            pane: PaneId(7),
+            project: "nlsh-gui".into(),
+            in_current_project: true,
+            focused: false,
+            hidden: false,
+            agent: AgentKind::OpenCode,
+            activity: State::ToolRunning,
+            title: "批量执行桌面交互回归套件".into(),
+            model_name: "sonnet-4".into(),
+            context: mk_ctx(52_000, 200_000),
+            last_active_ms: now - 15_000,
+            unread: false,
+            notice_kind: None,
+            notice_time: None,
+            lane: Lane::Running,
+        },
+        BoardCard {
+            pane: PaneId(1),
+            project: "nlsh-gui".into(),
+            in_current_project: true,
+            focused: false,
+            hidden: false,
+            agent: AgentKind::Shell,
+            activity: State::Idle,
+            title: "开发终端".into(),
+            model_name: String::new(),
+            context: ContextUsage::default(),
+            last_active_ms: now - 600_000,
+            unread: false,
+            notice_kind: None,
+            notice_time: None,
+            lane: Lane::Read,
+        },
+        BoardCard {
+            pane: PaneId(8),
+            project: "docs".into(),
+            in_current_project: false,
+            focused: false,
+            hidden: false,
+            agent: AgentKind::Codex,
+            activity: State::Idle,
+            title: "整理发布说明与更新日志".into(),
+            model_name: "gpt-5".into(),
+            context: mk_ctx(24_000, 200_000),
+            last_active_ms: now - 900_000,
+            unread: false,
+            notice_kind: None,
+            notice_time: None,
+            lane: Lane::Read,
+        },
+    ]);
+
+    // 1. 关闭看板时顶栏出现微状态胶囊
+    ui.sync_sidebar_width();
+    let closed = render_cockpit(&mut atlas, &layout, &registry, &HashMap::new(), &TelemetrySnapshot::default(), &ui, now);
+    assert!(closed.hits.iter().any(|h| matches!(h.target, HitTarget::NoticeToggle) && h.rect[2] > 40.0));
+
+    // 2. 宽屏、窄屏、展开已读区、事件流均正常渲染且生成完整命中区域
+    ui.notices.open_board();
+    for (w, h, expanded, view) in [
+        (1280., 800., false, ViewMode::Board),
+        (1280., 800., true, ViewMode::Board),
+        (600., 560., false, ViewMode::Board),
+        (390., 520., false, ViewMode::Board),
+        (1280., 800., false, ViewMode::Events),
+    ] {
+        ui.width = w;
+        ui.height = h;
+        ui.sync_sidebar_width();
+        ui.notices.read_expanded = expanded;
+        ui.notices.view = view;
+        let out = render_cockpit(&mut atlas, &layout, &registry, &HashMap::new(), &TelemetrySnapshot::default(), &ui, now);
+        assert!(out.hits.iter().any(|h| matches!(h.target, HitTarget::NoticeJump(_))));
+        assert!(out.hits.iter().any(|h| matches!(h.target, HitTarget::NoticeViewToggle)));
+    }
+
+    if let Ok(dir) = std::env::var("NLSH_BOARD_PREVIEW_DIR") {
+        let out_dir = std::path::Path::new(&dir);
+        let _ = std::fs::create_dir_all(out_dir);
+        let clear = crate::render::theme::rgba_hex(crate::render::theme::BG_L0, 1.0);
+        let clear_rgb = [clear[0] as f64, clear[1] as f64, clear[2] as f64];
+
+        for (fname, w, h, scale, expanded, view) in [
+            ("board-wide.png", 1280u32, 800u32, 1.5_f32, false, ViewMode::Board),
+            ("board-wide-read.png", 1280, 800, 1.5, true, ViewMode::Board),
+            ("board-narrow.png", 600, 560, 2.0, false, ViewMode::Board),
+        ] {
+            ui.width = w as f32;
+            ui.height = h as f32;
+            ui.sync_sidebar_width();
+            ui.notices.read_expanded = expanded;
+            ui.notices.view = view;
+            let out = render_cockpit(&mut atlas, &layout, &registry, &HashMap::new(), &TelemetrySnapshot::default(), &ui, now);
+            let (pw, ph, rgba) = crate::render::render_offscreen_rgba(w, h, scale, &mut atlas, &out.draw_list, clear_rgb).unwrap();
+            crate::render::save_rgba_png(&out_dir.join(fname), pw, ph, &rgba).unwrap();
+        }
+    }
+}

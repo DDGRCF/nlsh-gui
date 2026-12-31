@@ -33,7 +33,7 @@ const COMMANDS: &[(&str, &str, &str, Command)] = &[
     ("Git 改动", "Alt+G", "diff", Git),
     ("运行与任务", "Alt+R", "run task tasks.json", Run),
     ("远程主机", "Alt+O", "ssh remote", Hosts),
-    ("通知中心", "Alt+N", "notices", Notices),
+    ("任务看板", "Alt+N", "board kanban notices 通知 未读 审批", Notices),
     ("放大或还原", "Alt+Z", "zoom 最大化", Zoom),
     ("悬浮或放回", "Alt+F", "float", Float),
     ("撤销布局", "Alt+U", "undo", Undo),

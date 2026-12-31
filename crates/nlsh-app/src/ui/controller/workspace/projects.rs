@@ -439,6 +439,22 @@ impl CockpitApp {
             .find(|(_, t)| t.contains(id))
             .map(|(n, _)| n.clone())
     }
+
+    pub(in crate::ui::controller) fn board_pane_memberships(
+        &self,
+    ) -> Vec<(PaneId, String, bool, bool)> {
+        let mut out = Vec::with_capacity(self.panes.len());
+        let cur = self.ui.projects.current.clone();
+        for id in self.layout.all_panes() {
+            out.push((id, cur.clone(), true, self.layout.hidden.contains(&id)));
+        }
+        for (name, tree) in &self.projects.live {
+            for id in tree.all_panes() {
+                out.push((id, name.clone(), false, tree.hidden.contains(&id)));
+            }
+        }
+        out
+    }
     pub(in crate::ui::controller) fn project_request(&mut self, request: Request) -> Result<()> {
         ensure!(
             self.ui.inline_banner.is_none() && !self.ui.git_busy,

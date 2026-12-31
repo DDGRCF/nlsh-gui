@@ -144,10 +144,13 @@ impl CockpitApp {
                 self.ui.explorer.open(&self.ui.shell_sidebar, self.ui.sidebar_scroll);
                 self.refresh_sidebar_if_needed(true);
             }
-            UiOp::Notices => self.ui.notices.toggle(),
+            UiOp::Notices => {
+                self.sync_notice_board();
+                self.ui.notices.toggle();
+            }
             UiOp::Git => self.open_git(),
             UiOp::Picker => self.ui.picker = Some(crate::ui::picker::Picker::new(&self.layout, self.layout.focused)),
-            UiOp::ReadAll => { for id in self.layout.all_panes() { self.ui.notices.read(id); } },
+            UiOp::ReadAll => self.ui.notices.read_all(),
             UiOp::Mute | UiOp::Unmute => {
                 self.ui.notices.muted = op == UiOp::Mute;
                 self.show_toast(if self.ui.notices.muted { "已开启免打扰" } else { "已恢复通知" }, 0x58A6FF);

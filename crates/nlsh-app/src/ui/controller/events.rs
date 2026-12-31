@@ -340,7 +340,7 @@ impl CockpitApp {
                     return;
                 }
                 if self.ui.notices.open {
-                    self.ui.notices.step(-lines.signum() as isize);
+                    self.ui.notices.move_vertical(-lines.signum() as isize, self.ui.width >= 820.0);
                     if let Some(w) = &self.window { w.request_redraw(); }
                     return;
                 }
